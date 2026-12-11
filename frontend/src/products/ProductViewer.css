@@ -1,0 +1,41 @@
+.product { max-width: 84rem; margin: auto; }
+.product-label {
+  margin: clamp(1.75rem, 4vh, 3rem) 0 0.4rem;
+  color: #d7bc93;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+.product h1 {
+  margin: 0 0 1.4rem;
+  font: 400 clamp(2.1rem, 4.4vw, 4.25rem)/1.08 Georgia, serif;
+  letter-spacing: -0.045em;
+}
+.product-stage {
+  height: clamp(20rem, 60svh, 48rem);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #3b3936;
+  border-radius: 0.65rem;
+  background: #191b1e;
+}
+.product-stage canvas { touch-action: none; cursor: grab; }
+.product-stage canvas:active { cursor: grabbing; }
+.viewer-message { padding: 3rem 1rem; text-align: center; color: #ded3c4; }
+.product-stage .viewer-message { position: absolute; inset: 0; margin: auto; align-content: center; pointer-events: none; }
+.product-toolbar, .product-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; }
+.product-toolbar { justify-content: space-between; row-gap: 0.85rem; padding-top: 1rem; }
+.product-toolbar p { margin: 0; font-size: 0.9rem; color: #c3beb7; }
+.product-toolbar p span { padding: 0 0.2rem; }
+.product-actions button {
+  font: inherit; font-size: 0.9rem; padding: 0.65rem 1rem; min-height: 44px;
+  border: 1px solid #55534e; border-radius: 2rem; color: #f3ede4; background: #202120;
+  cursor: pointer; transition: background 160ms, border-color 160ms;
+}
+.product-actions button:hover:enabled, .product-actions button[aria-pressed="true"] {
+  background: #393328; border-color: #c6a67d;
+}
+.product-actions button:focus-visible { outline: 2px solid #e7c99f; outline-offset: 3px; }
+.product-actions button:disabled { opacity: 0.55; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .product-actions button { transition: none; } }

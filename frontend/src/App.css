@@ -1,27 +1,17 @@
-.welcome {
-  display: grid;
-  align-content: center;
+.showcase {
   min-height: 100svh;
-  max-width: 70rem;
-  margin-inline: auto;
-  padding: 2rem clamp(1.5rem, 7vw, 5rem);
+  padding: 0 clamp(1rem, 5vw, 5rem) 2.5rem;
+  background: #141515;
 }
 
-.welcome h1 {
-  margin: 0;
-  font-size: clamp(3.25rem, 10vw, 7rem);
-  letter-spacing: -0.06em;
-  line-height: 1;
+.masthead {
+  max-width: 84rem;
+  margin: auto;
+  padding: 1.35rem 0;
+  border-bottom: 1px solid #383837;
+  font-size: 1.45rem;
+  font-weight: 550;
+  letter-spacing: -0.065em;
 }
 
-.tagline {
-  margin: 1rem 0 0;
-  color: #e6c98b;
-  font-size: clamp(1.125rem, 3vw, 1.625rem);
-}
-
-.status {
-  margin: 2rem 0 0;
-  color: #b1b9c7;
-  font-size: 0.95rem;
-}
+.masthead span { color: #dabd91; }
