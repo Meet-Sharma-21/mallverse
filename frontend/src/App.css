@@ -1,0 +1,27 @@
+.welcome {
+  display: grid;
+  align-content: center;
+  min-height: 100svh;
+  max-width: 70rem;
+  margin-inline: auto;
+  padding: 2rem clamp(1.5rem, 7vw, 5rem);
+}
+
+.welcome h1 {
+  margin: 0;
+  font-size: clamp(3.25rem, 10vw, 7rem);
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+
+.tagline {
+  margin: 1rem 0 0;
+  color: #e6c98b;
+  font-size: clamp(1.125rem, 3vw, 1.625rem);
+}
+
+.status {
+  margin: 2rem 0 0;
+  color: #b1b9c7;
+  font-size: 0.95rem;
+}
