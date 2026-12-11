@@ -1,0 +1,117 @@
+import { showroomGeometry } from './geometry'
+import { layout } from './layout'
+
+export function buildShowroom() {
+  const { zone, box, slab, brand, assemble, dispose } = showroomGeometry()
+  const { width, depth, height, entrance } = layout
+  const side = width / 2, front = depth / 2, rear = -front
+  box('shadow', 0, -0.14, 0, width, 0.20, depth)
+  const columns = 8, rows = 10
+  const tileW = width / columns, tileD = depth / rows
+  for (let col = 0; col < columns; col++) {
+    for (let row = 0; row < rows; row++) {
+      box('stone', -side + (col + 0.5) * tileW, -0.024, rear + (row + 0.5) * tileD,
+        tileW - 0.009, 0.048, tileD - 0.009)
+    }
+  }
+  box('obsidian', 0, height + 0.10, 0, width, 0.20, depth)
+  box('wall', 0, height / 2, rear - 0.10, width, height, 0.20)
+  for (const sign of [-1, 1]) {
+    box('shadow', sign * (side + 0.10), height / 2, 0, 0.20, height, depth)
+    box('champagne', sign * (entrance / 2 + 0.12), 0.005, 0, 0.016, 0.01, depth)
+    // Three recessed merchandising bays, each with floating shelves and a lit reveal.
+    for (let bay = 0; bay < 3; bay++) {
+      const z = (bay - 1) * depth / 3
+      const bayDepth = depth / 3 - 0.12
+      box('wall', sign * (side - 0.08), height / 2, z, 0.16, height - 0.12, bayDepth)
+      box('champagne', sign * (side - 0.18), 2.04, z, 0.09, 2.48, bayDepth * 0.77)
+      box('obsidian', sign * (side - 0.24), 2.04, z, 0.12, 2.43, bayDepth * 0.763)
+      for (const y of [1.0, 1.82]) {
+        box('titanium', sign * (side - 0.53), y, z, 0.63, 0.085, bayDepth * 0.69)
+        box('warm', sign * (side - 0.68), y - 0.048, z, 0.15, 0.014, bayDepth * 0.67)
+      }
+      box('diffuser', sign * (side - 0.32), 3.14, z, 0.08, 0.042, bayDepth * 0.69)
+    }
+    // Three glass lites flank each side of the open entry portal.
+    const lite = (side - entrance / 2) / 3
+    for (let i = 0; i < 3; i++) {
+      box('glass', sign * (entrance / 2 + (i + 0.5) * lite), height / 2, front,
+        lite - 0.04, height - 0.08, 0.024)
+      box('titanium', sign * (entrance / 2 + (i + 1) * lite), height / 2, front, 0.048, height, 0.095)
+    }
+    // Flush glass markings make the clear panes readable at eye level.
+    for (const y of [0.98, 1.04]) {
+      box('titanium', sign * (side + entrance / 2) / 2, y, front - 0.018,
+        side - entrance / 2, 0.014, 0.008)
+    }
+    box('champagne', sign * entrance / 2, height / 2, front, 0.14, height, 0.34)
+    box('warm', sign * (entrance / 2 - 0.075), height / 2, front, 0.012, height, 0.12)
+    box('titanium', sign * (side + entrance / 2) / 2, 0.065, front,
+      side - entrance / 2, 0.13, 0.12)
+  }
+  box('titanium', 0, height - 0.09, front, width, 0.18, 0.18)
+  box('obsidian', 0, height - 0.38, front, entrance, 0.76, 0.34)
+  box('stone', 0, -0.06, front + 0.66, width, 0.1, 1.32)
+
+  // Rear wall: floating brand panel framed by graduated metal fins.
+  box('obsidian', 0, height / 2, rear + 0.12, width - 0.6, height - 0.38, 0.24)
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 35; i++) {
+      const x = side * (0.35 + i * 0.017)
+      const rise = 1.95 + 1.65 * Math.sin(i / 34 * Math.PI * 0.9)
+      box(i % 4 === 0 ? 'champagne' : 'titanium', sign * x, height / 2, rear + 0.32,
+        0.047, rise, 0.17)
+    }
+  }
+  box('champagne', 0, height * 0.58, rear + 0.31, width * 0.34, 1.51, 0.11)
+  box('obsidian', 0, height * 0.58, rear + 0.38, width * 0.338, 1.48, 0.10)
+  brand(0, height * 0.58, rear + 0.44, 6.6, 1.24)
+  brand(0, height - 0.38, front - 0.18, 3.2, 0.6, Math.PI)
+  brand(0, height - 0.38, front + 0.18, 3.2, 0.6)
+
+  // Cantilevered pearl counters, champagne edges, and recessed fluted bases.
+  function counter(x: number, z: number, w: number, d: number, top: number) {
+    slab('obsidian', x, 0.075, z, w - 0.35, 0.15, d - 0.32, 0.24)
+    slab('titanium', x, top / 2, z, w - 0.5, top - 0.18, d - 0.48, 0.23)
+    for (const face of [-1, 1]) {
+      for (let rib = -w / 2 + 0.55; rib <= w / 2 - 0.55; rib += 0.10) {
+        box('obsidian', x + rib, top / 2, z + face * (d - 0.48) / 2,
+          0.032, top - 0.24, 0.035)
+      }
+    }
+    slab('warm', x, top - 0.13, z, w - 0.24, 0.026, d - 0.24, 0.30)
+    slab('champagne', x, top - 0.093, z, w, 0.06, d, 0.33)
+    slab('pearl', x, top - 0.032, z, w, 0.064, d, 0.33)
+  }
+  for (const x of [-width * 0.22, width * 0.22]) {
+    for (const z of [-depth * 0.16, depth * 0.16]) counter(x, z, width * 0.21, 1.8, 0.97)
+  }
+  // Reception has a standing-height stone front and a lower work surface behind it.
+  const deskX = -width * 0.26, deskZ = rear + 2.0
+  slab('shadow', deskX, 0.075, deskZ, 3.9, 0.15, 1.30, 0.12)
+  slab('obsidian', deskX, 0.54, deskZ + 0.39, 4.15, 0.92, 0.64, 0.15)
+  slab('champagne', deskX, 1.03, deskZ + 0.39, 4.20, 0.06, 0.69, 0.15)
+  slab('stone', deskX, 1.11, deskZ + 0.39, 4.26, 0.12, 0.74, 0.15)
+  box('titanium', deskX, 0.78, deskZ - 0.31, 3.96, 0.09, 0.92)
+  box('obsidian', deskX - 1.91, 0.43, deskZ - 0.31, 0.12, 0.70, 0.88)
+  brand(deskX, 0.64, deskZ + 0.73, 2.05, 0.385)
+
+
+  // Layered ceiling raft and two long rows of inset neutral light slots.
+  slab('titanium', 0, height - 0.12, 0, width * 0.43, 0.24, depth * 0.82, 1.0)
+  slab('warm', 0, height - 0.255, 0, width * 0.43 - 0.12, 0.034, depth * 0.82 - 0.12, 0.98)
+  slab('wall', 0, height - 0.30, 0, width * 0.43 - 0.26, 0.07, depth * 0.82 - 0.26, 0.91)
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const z = (i - 2) * depth / 5
+      for (const x of [width * 0.135, width * 0.37]) {
+        const y = x < width * 0.2 ? height - 0.35 : height - 0.025
+        box('shadow', sign * x, y, z, 0.20, 0.04, depth / 5 - 0.32)
+        box('diffuser', sign * x, y - 0.023, z, 0.075, 0.015, depth / 5 - 0.47)
+      }
+    }
+  }
+
+  assemble()
+  return { zone, dispose }
+}

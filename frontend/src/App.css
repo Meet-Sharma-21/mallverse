@@ -15,3 +15,9 @@
 }
 
 .masthead span { color: #dabd91; }
+
+.masthead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+.masthead nav { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.masthead button { cursor: pointer; border: 1px solid transparent; border-radius: 2rem; background: transparent; color: #c3beb7; font: 500 0.88rem system-ui, sans-serif; padding: 0.5rem 0.85rem; min-height: 44px; }
+.masthead button[aria-pressed="true"] { color: #f4e1c4; background: #2b2722; border-color: #78674f; }
+.masthead button:focus-visible { outline: 2px solid #e7c99f; outline-offset: 2px; }
