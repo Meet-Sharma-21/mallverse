@@ -1,8 +1,9 @@
 import { showroomGeometry } from './geometry'
 import { layout } from './layout'
+import type { SurfaceImages } from './surfaceMaps'
 
-export function buildShowroom() {
-  const { zone, box, slab, brand, assemble, dispose } = showroomGeometry()
+export function buildShowroom(images: SurfaceImages, anisotropy: number) {
+  const { zone, box, slab, brand, assemble, dispose } = showroomGeometry(images, anisotropy)
   const { width, depth, height, entrance } = layout
   const side = width / 2, front = depth / 2, rear = -front
   box('shadow', 0, -0.14, 0, width, 0.20, depth)

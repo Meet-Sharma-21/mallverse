@@ -1,9 +1,10 @@
-import { Component, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Component, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { NeutralToneMapping, PMREMGenerator, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildShowroom } from './architecture'
 import { layout, viewpoints, type Viewpoint } from './layout'
+import { loadSurfaceImages, type SurfaceImages } from './surfaceMaps'
 import './showroom.css'
 
 function ShowroomFallback() {
@@ -16,11 +17,11 @@ class ZoneBoundary extends Component<{ children: ReactNode }> {
   render() { return this.state.failed ? <ShowroomFallback /> : this.props.children }
 }
 
-export function NexTechZone() {
+export function NexTechZone({ images }: { images: SurfaceImages }) {
   const get = useThree(state => state.get)
   useLayoutEffect(() => {
     const { gl, scene, invalidate } = get()
-    const { zone, dispose } = buildShowroom()
+    const { zone, dispose } = buildShowroom(images, Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1)
     scene.add(zone)
     scene.updateMatrixWorld(true)
     // Bake local ceiling diffusers, finishes and surrounding architecture into one reflection probe.
@@ -37,7 +38,7 @@ export function NexTechZone() {
       probe.dispose()
       dispose()
     }
-  }, [get])
+  }, [get, images])
   return (
     <>
       <hemisphereLight args={['#f0f3fa', '#cac4bd', 1.85]} />
@@ -86,6 +87,14 @@ function OverviewCamera({ view, revision }: { view: Viewpoint; revision: number 
 export default function NexTechShowroom() {
   const [view, setView] = useState<Viewpoint>('aisle')
   const [revision, setRevision] = useState(0)
+  const [images, setImages] = useState<SurfaceImages | null>(null)
+  useEffect(() => {
+    let active = true
+    void loadSurfaceImages().then(result => {
+      if (active) setImages(result)
+    })
+    return () => { active = false }
+  }, [])
   function reset() {
     setView('aisle')
     setRevision(value => value + 1)
@@ -95,15 +104,20 @@ export default function NexTechShowroom() {
       <h1 id="zone-title">NexTech Showroom</h1>
       <ZoneBoundary>
         <div className="zone-stage">
-          <Canvas frameloop="demand" dpr={[1, 1.5]} shadows="percentage"
+          {images ? <Canvas frameloop="demand" dpr={[1, 1.5]} shadows="percentage"
             camera={{ fov: 64, near: 0.08, far: 60 }}
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
             fallback={<ShowroomFallback />}>
             <color attach="background" args={['#c3c1bd']} />
-            <NexTechZone />
+            <NexTechZone images={images} />
             <OverviewCamera view={view} revision={revision} />
-          </Canvas>
+          </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
         </div>
+        {images && (!images.marble || !images.metal) && <p role="status">
+          Using a simplified finish for {[
+            !images.marble && 'marble', !images.metal && 'titanium',
+          ].filter(Boolean).join(' and ')}. Reopen the showroom to retry.
+        </p>}
         <div className="zone-controls">
           <p>Drag to orbit · Scroll or pinch to zoom</p>
           <label>Viewpoint

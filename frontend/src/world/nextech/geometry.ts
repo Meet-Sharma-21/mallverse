@@ -1,5 +1,6 @@
-import { BoxGeometry, BufferGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, Shape } from 'three'
+import { BoxGeometry, BufferGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, Shape, type Texture } from 'three'
 import { createPalette } from './materials'
+import type { SurfaceImages } from './surfaceMaps'
 
 type Finish = keyof ReturnType<typeof createPalette>
 
@@ -19,10 +20,10 @@ function slabGeometry(w: number, h: number, d: number, r: number) {
   return geometry.rotateX(-Math.PI / 2)
 }
 
-export function showroomGeometry() {
+export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
   const zone = new Group()
   zone.name = 'NexTech'
-  const palette = createPalette()
+  const palette = createPalette(images, anisotropy)
   const geometries = new Map<string, BufferGeometry>()
   const unit = new BoxGeometry()
   geometries.set('box', unit)
@@ -82,11 +83,14 @@ export function showroomGeometry() {
   function dispose() {
     for (const mesh of zone.children) if (mesh instanceof InstancedMesh) mesh.dispose()
     for (const geometry of geometries.values()) geometry.dispose()
+    const textures = new Set<Texture>()
     for (const material of Object.values(palette)) {
-      material.roughnessMap?.dispose()
-      material.map?.dispose()
+      for (const map of [material.map, material.roughnessMap, material.normalMap, material.metalnessMap]) {
+        if (map) textures.add(map)
+      }
       material.dispose()
     }
+    for (const texture of textures) texture.dispose()
   }
   return { zone, box, slab, brand, assemble, dispose }
 }

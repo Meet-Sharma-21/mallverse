@@ -1,4 +1,6 @@
-import { CanvasTexture, DoubleSide, MeshStandardMaterial, SRGBColorSpace } from 'three'
+import { CanvasTexture, DoubleSide, MeshStandardMaterial, SRGBColorSpace, Vector2 } from 'three'
+import { surfaceMap, type SurfaceImages } from './surfaceMaps'
+import { applyArchitecturalUV } from './surfaceUV'
 
 function surfaceTexture(surface: 'stone' | 'titanium') {
   const canvas = document.createElement('canvas')
@@ -40,7 +42,23 @@ function wordmark() {
   return texture
 }
 
-export function createPalette() {
+export function createPalette({ marble, metal }: SurfaceImages, anisotropy: number) {
+  const stone = marble ? new MeshStandardMaterial({
+    map: surfaceMap(marble.color, anisotropy, true),
+    normalMap: surfaceMap(marble.normal, anisotropy), normalScale: new Vector2(0.18, 0.18),
+    roughnessMap: surfaceMap(marble.roughness, anisotropy), roughness: 1, metalness: 0,
+  }) : new MeshStandardMaterial({ map: surfaceTexture('stone'), roughness: 0.41, metalness: 0 })
+  const titanium = metal ? new MeshStandardMaterial({
+    map: surfaceMap(metal.color, anisotropy, true),
+    normalMap: surfaceMap(metal.normal, anisotropy), normalScale: new Vector2(0.24, 0.24),
+    roughnessMap: surfaceMap(metal.roughness, anisotropy), roughness: 1,
+    // A small diffuse contribution keeps the satin finish legible in recessed bays.
+    metalnessMap: surfaceMap(metal.metalness, anisotropy), metalness: 0.90,
+  }) : new MeshStandardMaterial({
+    color: '#a3a3a4', roughness: 0.56, metalness: 0.70, roughnessMap: surfaceTexture('titanium'),
+  })
+  if (marble) applyArchitecturalUV(stone, 'marble')
+  if (metal) applyArchitecturalUV(titanium, 'metal')
   const finish = (color: string, roughness: number, metalness = 0) =>
     new MeshStandardMaterial({ color, roughness, metalness })
   const lamp = (color: string, intensity: number) =>
@@ -50,9 +68,9 @@ export function createPalette() {
     shadow: finish('#222225', 0.75),
     wall: finish('#625f5c', 0.71, 0.12),
     pearl: finish('#dedbd1', 0.33, 0.16),
-    titanium: new MeshStandardMaterial({ color: '#a3a3a4', roughness: 0.56, metalness: 0.70, roughnessMap: surfaceTexture('titanium') }),
+    titanium,
     champagne: finish('#ba9b70', 0.32, 0.75),
-    stone: new MeshStandardMaterial({ map: surfaceTexture('stone'), roughness: 0.41, metalness: 0.15 }),
+    stone,
     glass: new MeshStandardMaterial({ color: '#c7dbdc', roughness: 0.11, metalness: 0.23,
       transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide }),
     warm: lamp('#ffdaaa', 1.4),
