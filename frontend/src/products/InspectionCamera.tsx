@@ -2,6 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Group, MathUtils, Mesh, PerspectiveCamera, Spherical, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import type { ProductCameraConfig } from './types'
 
 export type InspectionMode = 'display' | 'entering' | 'inspection' | 'exiting'
 
@@ -45,9 +46,16 @@ function fitPose(model: Group, camera: PerspectiveCamera, target: Vector3, direc
   return { position: target.clone().addScaledVector(direction, distance), target }
 }
 
+function viewDirection(x: number, y: number, azimuthDegrees?: number) {
+  if (azimuthDegrees === undefined) return new Vector3(x, y, 1).normalize()
+  const angle = MathUtils.degToRad(azimuthDegrees)
+  const radius = Math.hypot(x, 1)
+  return new Vector3(radius * Math.sin(angle), y, radius * Math.cos(angle)).normalize()
+}
+
 export default function InspectionCamera({
-  model, dimensions, mode, reset, rotating, reducedMotion, onInteract, onTransitionEnd,
-}: CameraProps & { model: Group; dimensions: Vector3 }) {
+  model, dimensions, config, mode, reset, rotating, reducedMotion, onInteract, onTransitionEnd,
+}: CameraProps & { model: Group; dimensions: Vector3; config?: ProductCameraConfig }) {
   const get = useThree(state => state.get)
   const aspect = useThree(state => state.size.width / state.size.height)
   const invalidate = useThree(state => state.invalidate)
@@ -55,6 +63,7 @@ export default function InspectionCamera({
   const poses = useRef<{ display: Pose; inspection: Pose } | null>(null)
   const target = useRef(new Vector3())
   const transition = useRef<Transition | null>(null)
+  const { fieldOfViewDegrees = 35, displayAzimuthDegrees, inspectionAzimuthDegrees } = config ?? {}
 
   useLayoutEffect(() => {
     const { camera } = get()
@@ -62,15 +71,16 @@ export default function InspectionCamera({
     const center = new Vector3(0, dimensions.y / 2, 0)
     model.updateWorldMatrix(true, true)
     camera.aspect = aspect
+    camera.fov = MathUtils.clamp(fieldOfViewDegrees, 20, 70)
     poses.current = {
-      display: fitPose(model, camera, center, new Vector3(0.71, 0.21, 1).normalize(), 1.30),
+      display: fitPose(model, camera, center, viewDirection(0.71, 0.21, displayAzimuthDegrees), 1.30),
       inspection: fitPose(model, camera, center.clone().addScaledVector(camera.up, dimensions.y * 0.025),
-        new Vector3(0.43, 0.25, 1).normalize(), 1.14),
+        viewDirection(0.43, 0.25, inspectionAzimuthDegrees), 1.14),
     }
     camera.near = dimensions.length() * 0.0125
     camera.far = poses.current.display.position.distanceTo(center) * 24
     camera.updateProjectionMatrix()
-  }, [aspect, dimensions, get, model])
+  }, [aspect, dimensions, displayAzimuthDegrees, fieldOfViewDegrees, get, inspectionAzimuthDegrees, model])
 
   useLayoutEffect(() => {
     const { camera, gl } = get()
@@ -141,7 +151,7 @@ export default function InspectionCamera({
       orbit.dispose()
       controls.current = null
     }
-  }, [aspect, dimensions, get, invalidate, mode, model, onInteract, reducedMotion, reset])
+  }, [aspect, dimensions, displayAzimuthDegrees, fieldOfViewDegrees, get, inspectionAzimuthDegrees, invalidate, mode, model, onInteract, reducedMotion, reset])
 
   useEffect(() => { invalidate() }, [rotating, invalidate])
 

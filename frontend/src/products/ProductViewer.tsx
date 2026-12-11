@@ -1,5 +1,6 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { InspectionMode } from './InspectionCamera'
+import type { ProductDefinition } from './types'
 import './ProductViewer.css'
 
 const ProductScene = lazy(() => import('./ProductScene'))
@@ -9,20 +10,22 @@ function subscribeMotion(listener: () => void) {
   return () => motionPreference.removeEventListener('change', listener)
 }
 
-class ViewerBoundary extends Component<{ children: ReactNode }> {
-  state = { message: '' }
+class ViewerBoundary extends Component<{ children: ReactNode; modelUrl: string }> {
+  state: { error: Error | null } = { error: null }
 
   static getDerivedStateFromError(error: Error) {
-    const modelFailed = /white-wireless-headphones/i.test(error.message)
-    return { message: modelFailed
-      ? 'The headphone model could not load. Refresh the page to try again.'
-      : 'The 3D viewer could not start. Enable WebGL 2 and hardware acceleration, then refresh.' }
+    return { error }
   }
 
   render() {
-    return this.state.message
-      ? <p className="viewer-message" role="alert">{this.state.message}</p>
-      : this.props.children
+    const { error } = this.state
+    if (!error) return this.props.children
+
+    // React Three Fiber prefixes loader errors with the requested URL.
+    const message = error.message?.startsWith(`Could not load ${this.props.modelUrl}:`)
+      ? 'The product model could not load. Refresh the page to try again.'
+      : 'The 3D viewer could not start. Enable WebGL 2 and hardware acceleration, then refresh.'
+    return <p className="viewer-message" role="alert">{message}</p>
   }
 }
 
@@ -37,13 +40,19 @@ function advanceMode(mode: InspectionMode, action: Action): InspectionMode {
 }
 
 const instructions: Record<InspectionMode, string> = {
-  display: 'Select the headphones to inspect them.',
+  display: 'Select the product to inspect it.',
   entering: 'Entering inspection…',
   inspection: 'Drag to orbit · Scroll or pinch to zoom',
   exiting: 'Returning to display…',
 }
 
-export default function ProductViewer() {
+export default function ProductViewer({ product }: { product: ProductDefinition }) {
+  // A new identity gets its own state, error boundary, and canvas.
+  return <ProductViewerSession key={JSON.stringify([product.id, product.modelUrl])} product={product} />
+}
+
+function ProductViewerSession({ product }: { product: ProductDefinition }) {
+  const titleId = useId()
   const [mode, dispatch] = useReducer(advanceMode, 'display')
   const [ready, setReady] = useState(false)
   const [hovering, setHovering] = useState(false)
@@ -114,12 +123,12 @@ export default function ProductViewer() {
   const panelVisible = mode === 'entering' || mode === 'inspection'
 
   return (
-    <section className="product" aria-labelledby="product-title" data-mode={mode}>
+    <section className="product" aria-labelledby={titleId} data-mode={mode}>
       <header className="product-info" data-active={panelVisible}>
         <p className="product-label">Product Experience</p>
-        <h1 id="product-title">White Wireless Headphones</h1>
+        <h1 id={titleId}>{product.name}</h1>
       </header>
-      <ViewerBoundary>
+      <ViewerBoundary modelUrl={product.modelUrl}>
         <div className="product-stage" data-hovered={hovering && mode === 'display'}
           onPointerDownCapture={startGesture}
           onPointerMoveCapture={trackGesture}
@@ -129,11 +138,11 @@ export default function ProductViewer() {
             setHovering(false)
           }}>
           <Suspense fallback={null}>
-            <ProductScene mode={mode} reset={reset} rotating={rotating && !reducedMotion}
+            <ProductScene product={product} mode={mode} reset={reset} rotating={rotating && !reducedMotion}
               reducedMotion={reducedMotion} onReady={onReady} onInteract={stopRotation}
               onSelect={selectModel} onHover={setHovering} onTransitionEnd={onTransitionEnd} />
           </Suspense>
-          {!ready && <p className="viewer-message" role="status">Loading headphones…</p>}
+          {!ready && <p className="viewer-message" role="status">Loading {product.name}…</p>}
         </div>
         <div className="product-toolbar">
           <p role="status">{instructions[mode]}</p>

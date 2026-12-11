@@ -3,8 +3,8 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Suspense, useEffect, useLayoutEffect, useMemo } from 'react'
 import { Box3, Color, Mesh, MeshBasicMaterial, NeutralToneMapping, PlaneGeometry, PMREMGenerator, Scene, Vector3 } from 'three'
 import InspectionCamera, { type InspectionMode } from './InspectionCamera'
+import type { ProductDefinition } from './types'
 
-const modelUrl = '/models/electronics/headphones/white-wireless-headphones.glb'
 const charcoal = '#191b1e'
 const panels = [
   { position: [-3, 3.4, 3], size: [3.4, 4], tint: '#fff3e6', intensity: 3.1 },
@@ -13,6 +13,7 @@ const panels = [
 ] as const
 
 type InspectionProps = {
+  product: ProductDefinition
   mode: InspectionMode
   onTransitionEnd: () => void
   onSelect: () => void
@@ -56,8 +57,8 @@ function StudioEnvironment() {
   return null
 }
 
-function HeadphoneStudio(props: InspectionProps) {
-  const { scene } = useGLTF(modelUrl, false, false)
+function ProductStudio({ product, ...props }: InspectionProps) {
+  const { scene } = useGLTF(product.modelUrl, false, false)
   const { model, dimensions } = useMemo(() => {
     // The copy owns its transforms. Geometry, materials and textures belong to the loader cache.
     const model = scene.clone(true)
@@ -98,7 +99,7 @@ function HeadphoneStudio(props: InspectionProps) {
         <planeGeometry args={[span * 60, span * 60]} />
         <meshStandardMaterial color="#414346" roughness={0.94} envMapIntensity={0.35} />
       </mesh>
-      <InspectionCamera model={model} dimensions={dimensions} mode={mode} {...cameraProps} />
+      <InspectionCamera model={model} dimensions={dimensions} mode={mode} config={product.camera} {...cameraProps} />
     </>
   )
 }
@@ -107,9 +108,9 @@ export default function ProductScene(props: InspectionProps) {
   return (
     <Canvas frameloop="demand" dpr={[1, 1.5]} shadows="variance"
       gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 0.94 }}
-      scene={{ environmentIntensity: 0.75 }} camera={{ fov: 35 }}
-      fallback={<p className="viewer-message">Enable WebGL 2 to view the headphones.</p>}>
-      <Suspense fallback={null}><HeadphoneStudio {...props} /></Suspense>
+      scene={{ environmentIntensity: 0.75 }}
+      fallback={<p className="viewer-message">Enable WebGL 2 to view this product.</p>}>
+      <Suspense fallback={null}><ProductStudio {...props} /></Suspense>
     </Canvas>
   )
 }
