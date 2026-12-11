@@ -1,8 +1,8 @@
 import { useGLTF } from '@react-three/drei'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { Box3, Color, Group, Mesh, MeshBasicMaterial, NeutralToneMapping, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Vector3 } from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
+import { Suspense, useEffect, useLayoutEffect, useMemo } from 'react'
+import { Box3, Color, Mesh, MeshBasicMaterial, NeutralToneMapping, PlaneGeometry, PMREMGenerator, Scene, Vector3 } from 'three'
+import InspectionCamera, { type InspectionMode } from './InspectionCamera'
 
 const modelUrl = '/models/electronics/headphones/white-wireless-headphones.glb'
 const charcoal = '#191b1e'
@@ -13,6 +13,10 @@ const panels = [
 ] as const
 
 type InspectionProps = {
+  mode: InspectionMode
+  onTransitionEnd: () => void
+  onSelect: () => void
+  onHover: (hovering: boolean) => void
   reset: number
   rotating: boolean
   reducedMotion: boolean
@@ -52,75 +56,6 @@ function StudioEnvironment() {
   return null
 }
 
-function InspectionCamera({ model, dimensions, reset, rotating, reducedMotion, onInteract }:
-  Omit<InspectionProps, 'onReady'> & { model: Group; dimensions: Vector3 }) {
-  const { get, size, invalidate } = useThree()
-  const controls = useRef<OrbitControls | null>(null)
-
-  useLayoutEffect(() => {
-    const { camera, gl } = get()
-    if (!(camera instanceof PerspectiveCamera)) return
-    const target = new Vector3(0, dimensions.y / 2, 0)
-    const radius = dimensions.length() / 2
-    const halfFov = camera.fov * Math.PI / 360
-    const aspect = size.width / size.height
-    const direction = new Vector3(0.71, 0.21, 1).normalize()
-    const right = new Vector3().crossVectors(camera.up, direction).normalize()
-    const up = new Vector3().crossVectors(direction, right)
-    // Fit the actual silhouette so empty box corners do not shrink the opening view.
-    const point = new Vector3()
-    const margin = 1.21 / Math.tan(halfFov)
-    let distance = 0
-    model.updateWorldMatrix(true, true)
-    model.traverse(object => {
-      if (!(object instanceof Mesh)) return
-      const vertices = object.geometry.getAttribute('position')
-      for (let index = 0; index < vertices.count; index++) {
-        object.getVertexPosition(index, point).applyMatrix4(object.matrixWorld).sub(target)
-        const extent = Math.max(Math.abs(point.dot(up)), Math.abs(point.dot(right)) / aspect)
-        distance = Math.max(distance, point.dot(direction) + extent * margin)
-      }
-    })
-    camera.near = radius * 0.025
-    camera.far = distance * 24
-    camera.updateProjectionMatrix()
-    camera.position.copy(target).addScaledVector(direction, distance)
-    const orbit = new OrbitControls(camera, gl.domElement)
-    orbit.target.copy(target)
-    orbit.minDistance = radius * 1.18
-    orbit.maxDistance = distance * 1.85
-    orbit.minPolarAngle = Math.PI * 0.10
-    orbit.maxPolarAngle = Math.PI * 0.495
-    orbit.enablePan = false
-    orbit.enableDamping = !reducedMotion
-    orbit.dampingFactor = 0.095
-    orbit.autoRotateSpeed = 0.85
-    orbit.addEventListener('change', invalidateFrame)
-    orbit.addEventListener('start', onInteract)
-    controls.current = orbit
-    orbit.update()
-    invalidate()
-    function invalidateFrame() { invalidate() }
-    return () => {
-      orbit.removeEventListener('change', invalidateFrame)
-      orbit.removeEventListener('start', onInteract)
-      orbit.dispose()
-      controls.current = null
-    }
-  }, [get, size.width, size.height, model, dimensions, reset, reducedMotion, onInteract, invalidate])
-
-  useEffect(() => { invalidate() }, [rotating, invalidate])
-
-  useFrame((_, delta) => {
-    const orbit = controls.current
-    if (!orbit) return
-    orbit.autoRotate = rotating
-    orbit.update(Math.min(delta, 0.05))
-    if (rotating) invalidate()
-  })
-  return null
-}
-
 function HeadphoneStudio(props: InspectionProps) {
   const { scene } = useGLTF(modelUrl, false, false)
   const { model, dimensions } = useMemo(() => {
@@ -135,7 +70,7 @@ function HeadphoneStudio(props: InspectionProps) {
     return { model, dimensions: bounds.getSize(new Vector3()) }
   }, [scene])
   const span = Math.max(dimensions.x, dimensions.y, dimensions.z)
-  const { onReady } = props
+  const { mode, onHover, onReady, onSelect, ...cameraProps } = props
   useEffect(onReady, [onReady])
 
   return (
@@ -151,12 +86,19 @@ function HeadphoneStudio(props: InspectionProps) {
         shadow-autoUpdate={false} shadow-needsUpdate />
       <directionalLight position={[3, 2, 4]} color="#f7faff" intensity={0.52} />
       <directionalLight position={[1, 3, -4]} color="#f1f5ff" intensity={0.48} />
-      <primitive object={model} dispose={null} />
+      <primitive object={model} dispose={null}
+        onPointerOver={mode === 'display' ? (event: ThreeEvent<PointerEvent>) => {
+          if (event.pointerType === 'mouse' && event.buttons === 0) onHover(true)
+        } : undefined}
+        onPointerOut={mode === 'display' ? () => onHover(false) : undefined}
+        onClick={mode === 'display' ? (event: ThreeEvent<MouseEvent>) => {
+          if (event.button === 0 && event.delta <= 5) onSelect()
+        } : undefined} />
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <planeGeometry args={[span * 60, span * 60]} />
         <meshStandardMaterial color="#414346" roughness={0.94} envMapIntensity={0.35} />
       </mesh>
-      <InspectionCamera model={model} dimensions={dimensions} {...props} />
+      <InspectionCamera model={model} dimensions={dimensions} mode={mode} {...cameraProps} />
     </>
   )
 }
