@@ -37,7 +37,9 @@ function architectureBounds(architecture: Object3D) {
   return boxes
 }
 
-export function fitProductCamera(display: Object3D, architecture: Object3D, products: Object3D, aspect: number) {
+export function fitProductCamera(display: Object3D, architecture: Object3D, products: Object3D, aspect: number,
+  canReach: (pose: ProductCameraPose, clear: (from: Vector3, to: Vector3) => boolean) => boolean,
+) {
   const bounds = new Box3().setFromObject(display, true)
   if (bounds.isEmpty() || !(aspect > 0)) return null
   const target = bounds.getCenter(new Vector3())
@@ -60,7 +62,7 @@ export function fitProductCamera(display: Object3D, architecture: Object3D, prod
       (ray.intersectBox(box, intersection) !== null && from.distanceTo(intersection) < length))
   }
 
-  function isSafe(position: Vector3, previous?: Vector3) {
+  function updateNeighbours() {
     // Sequential loading may add a neighbouring display after close-up entry.
     for (const other of products.children) {
       if (checkedProducts.has(other)) continue
@@ -69,8 +71,15 @@ export function fitProductCamera(display: Object3D, architecture: Object3D, prod
       obstacles.push(neighbour)
       cameraObstacles.push(neighbour.clone().expandByScalar(clearance))
     }
-    if (cameraObstacles.some(box => box.containsPoint(position))) return false
-    if (previous && crosses(previous, position, cameraObstacles)) return false
+  }
+
+  function travelClear(from: Vector3, to: Vector3) {
+    updateNeighbours()
+    return !cameraObstacles.some(box => box.containsPoint(to)) && !crosses(from, to, cameraObstacles)
+  }
+
+  function isSafe(position: Vector3, previous = position) {
+    if (!travelClear(previous, position)) return false
     // Check visibility up to the front of the model envelope. Its mounting hardware
     // can legitimately be behind the front surface or inside the envelope.
     ray.set(position, segment.subVectors(target, position).normalize())
@@ -102,9 +111,9 @@ export function fitProductCamera(display: Object3D, architecture: Object3D, prod
       )))
       for (const multiplier of [1, 1.18, 1.38]) {
         const position = target.clone().addScaledVector(direction, distance * multiplier)
-        if (isSafe(position)) {
-          const pose: ProductCameraPose = { position, target, fov, near }
-          return { pose, isSafe }
+        const pose: ProductCameraPose = { position, target, fov, near }
+        if (isSafe(position) && canReach(pose, travelClear)) {
+          return { pose, isSafe, travelClear }
         }
       }
     }

@@ -8,9 +8,10 @@ import { loadShowroomProduct } from './showroomProduct'
 import { createProductPicker, type ProductSelection } from './productSelection'
 import { bindShowroomPointer } from './showroomPointer'
 
-export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onSelect }: {
+export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onSelect, onReady }: {
   products: readonly ProductDefinition[]
   onStatus: (message: string) => void
+  onReady: (ready: readonly ProductDefinition[] | null) => void
   onAvailable: Dispatch<SetStateAction<ProductSelection[]>>
   onHover: (product: ProductSelection | null) => void
   onSelect: (product: ProductSelection | null) => void
@@ -19,7 +20,9 @@ export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onS
   useEffect(() => {
     const { scene, invalidate, gl } = get()
     const picker = createProductPicker(scene.getObjectByName('NexTech'))
-    const unbindPointer = bindShowroomPointer(gl.domElement, () => get().camera, picker.pick, onHover, onSelect)
+    const stage = gl.domElement.closest<HTMLElement>('.zone-stage')
+    const canPick = () => stage?.dataset.cameraMode !== 'approaching' && stage?.dataset.cameraMode !== 'returning'
+    const unbindPointer = bindShowroomPointer(gl.domElement, () => get().camera, picker.pick, onHover, onSelect, canPick)
     const controller = new AbortController()
     const group = new Group()
     group.name = 'NexTech products'
@@ -55,19 +58,23 @@ export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onS
         }
         if (!loaded) notices.push(`${product.name} is unavailable.`)
       }
-      if (!controller.signal.aborted) onStatus(notices.join(' '))
+      if (!controller.signal.aborted) {
+        onStatus(notices.join(' '))
+        onReady(products)
+      }
     }
     void populate()
     return () => {
       controller.abort()
       unbindPointer()
       picker.clear()
+      onReady(null)
       onAvailable([])
       onSelect(null)
       group.removeFromParent()
       for (const release of releases) release()
       invalidate()
     }
-  }, [get, onAvailable, onHover, onSelect, onStatus, products])
+  }, [get, onAvailable, onHover, onReady, onSelect, onStatus, products])
   return null
 }

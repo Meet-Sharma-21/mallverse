@@ -5,6 +5,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
   pick: (ray: Raycaster) => ProductSelection | null,
   onHover: (product: ProductSelection | null) => void,
   onSelect: (product: ProductSelection) => void,
+  canPick: () => boolean,
 ) {
   const ray = new Raycaster()
   const ndc = new Vector2()
@@ -14,6 +15,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
   let hoverFrame = 0
 
   function hit(x: number, y: number) {
+    if (!canPick()) return null
     const rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null
     ndc.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2)
@@ -51,7 +53,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
 
   function move(event: PointerEvent) {
     if (gesture?.id === event.pointerId && moved(event)) cancel()
-    if (event.buttons || event.pointerType !== 'mouse') return
+    if (!canPick() || event.buttons || event.pointerType !== 'mouse') return
     if (hoverFrame) cancelAnimationFrame(hoverFrame)
     hoverFrame = requestAnimationFrame(() => {
       hoverFrame = 0
