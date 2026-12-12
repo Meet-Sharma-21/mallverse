@@ -1,8 +1,8 @@
 import type { ProductCameraConfig, ProductDefinition } from './types'
 
-function electronics(
-  id: `ELEC-${string}`, name: string, modelPath: string, camera?: ProductCameraConfig,
-): ProductDefinition {
+function electronics<Id extends `ELEC-${string}`>(
+  id: Id, name: string, modelPath: string, camera?: ProductCameraConfig,
+): ProductDefinition & { readonly id: Id } {
   return {
     id, name,
     categoryId: 'electronics',
@@ -26,3 +26,5 @@ export const productCatalogue = [
   electronics('ELEC-EB-001', 'Wireless Earbuds', 'earbuds/nextech-wireless-earbuds.glb'),
   electronics('ELEC-MON-001', 'Computer Monitor', 'monitors/nextech-monitor.glb'),
 ] as const
+
+export type CatalogueProductId = (typeof productCatalogue)[number]['id']

@@ -116,7 +116,7 @@ export function addRetailSignage({ zone, box }: Pick<ReturnType<typeof showroomG
     const width = 0.90
     const region = regions.get(label)!
     const y = islandTop.y + (width * region.height / region.width + 0.04) / 2
-    panel(label, island.x, y, island.z + 0.54, width, 0, 0.028, true)
+    panel(label, island.x + (island === islands.wearables ? -0.78 : 0), y, island.z + 0.54, width, 0, 0.028, true)
   }
 
   panel('nextech', -1.53, 1.25, -layout.depth / 2 + 0.27, 2.52, 0, 0.06)

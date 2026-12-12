@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import type { ProductDefinition } from './products/types'
 import ProductViewer from './products/ProductViewer'
 import { productCatalogue } from './products/catalog'
 import { premiumPreviewMode, previewProduct } from './products/premiumPreview'
@@ -10,8 +11,10 @@ const [featuredProduct] = productCatalogue
 
 export default function App() {
   const [view, setView] = useState<'showroom' | 'product'>(isPreview ? 'product' : 'showroom')
-  const [product, setProduct] = useState(featuredProduct)
+  const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [usePremium, setUsePremium] = useState(true)
+  const collection = useMemo(() => isPreview && usePremium
+    ? productCatalogue.map(item => previewProduct(item, import.meta.env.BASE_URL)) : productCatalogue, [usePremium])
   return (
     <main className="showcase">
       <header className="masthead">
@@ -21,22 +24,22 @@ export default function App() {
           <button aria-pressed={view === 'product'} onClick={() => setView('product')}>Product Experience</button>
         </nav>
       </header>
+      {isPreview && (
+        <label className="product-picker">
+          Local collection
+          <select value={usePremium ? 'premium' : 'original'}
+            onChange={event => setUsePremium(event.target.value === 'premium')}>
+            <option value="premium">Premium candidates</option>
+            <option value="original">Original collection</option>
+          </select>
+        </label>
+      )}
       {view === 'showroom' ? (
         <Suspense fallback={<p role="status">Loading NexTech Showroom…</p>}>
-          <NexTechShowroom />
+          <NexTechShowroom products={collection} />
         </Suspense>
       ) : (
         <>
-          {isPreview && (
-            <label className="product-picker">
-              Local collection
-              <select value={usePremium ? 'premium' : 'original'}
-                onChange={event => setUsePremium(event.target.value === 'premium')}>
-                <option value="premium">Premium candidates</option>
-                <option value="original">Original collection</option>
-              </select>
-            </label>
-          )}
           <label className="product-picker">
             Choose a product
             <select value={product.id} onChange={event => {
@@ -46,7 +49,7 @@ export default function App() {
               {productCatalogue.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
-          <ProductViewer product={isPreview && usePremium ? previewProduct(product, import.meta.env.BASE_URL) : product} />
+          <ProductViewer product={collection.find(item => item.id === product.id) ?? product} />
         </>
       )}
     </main>

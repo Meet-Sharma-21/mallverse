@@ -1,3 +1,4 @@
+import type { CatalogueProductId } from '../../products/catalog'
 import { islands, islandTop, wallBay, wallShelf } from './layout'
 import { shelfLights } from './staticLighting'
 
@@ -7,11 +8,17 @@ const bases = {
   television: { width: 1.38, depth: 0.54, height: 0.026, radius: 0.040 },
 } as const
 
-type Fixture = 'phone' | 'tablet' | 'headphone' | 'watch' | 'tray' | 'flat'
+export const cradle = {
+  recline: 0.27, backIntercept: 0.016, backThickness: 0.014,
+  phone: { railX: 0.023, height: 0.088 },
+  tablet: { railX: 0.069, height: 0.175 },
+} as const
+
+type Fixture = 'phone' | 'tablet' | 'watch' | 'tray' | 'flat'
 
 export interface DisplayLocation {
   id: string
-  intendedProductId: `ELEC-${string}`
+  intendedProductId: CatalogueProductId
   fixture: Fixture
   base: (typeof bases)[keyof typeof bases]
   /** World position of the placement origin on the support surface, in metres. */
@@ -44,7 +51,7 @@ export const displayLocations: readonly DisplayLocation[] = [
   location('mobile-tablet', 'ELEC-TAB-001', 'tablet', 'compact', islands.mobile.x + offset, islands.mobile.z, top, 0, 0.022),
   location('computing-laptop', 'ELEC-LP-001', 'flat', 'desktop', islands.computing.x - offset, islands.computing.z, top, 0),
   location('computing-monitor', 'ELEC-MON-001', 'flat', 'desktop', islands.computing.x + offset, islands.computing.z, top, 0),
-  location('audio-headphones', 'ELEC-HP-001', 'headphone', 'compact', islands.audio.x - offset, islands.audio.z, top, 0, 0.30),
+  location('audio-headphones', 'ELEC-HP-001', 'flat', 'compact', islands.audio.x - offset, islands.audio.z, top, 0),
   location('audio-earbuds', 'ELEC-EB-001', 'tray', 'compact', islands.audio.x + offset, islands.audio.z, top, 0),
   location('wearables-watch', 'ELEC-SW-001', 'watch', 'compact', islands.wearables.x, islands.wearables.z, top, 0, 0.12),
   location('wall-television', 'ELEC-TV-001', 'flat', 'television',

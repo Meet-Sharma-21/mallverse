@@ -1,4 +1,4 @@
-import { displayLocations } from './displayLocations'
+import { cradle, displayLocations } from './displayLocations'
 import type { showroomGeometry } from './geometry'
 
 export function addDisplayFixtures({ box, slab }: Pick<ReturnType<typeof showroomGeometry>, 'box' | 'slab'>) {
@@ -19,20 +19,19 @@ export function addDisplayFixtures({ box, slab }: Pick<ReturnType<typeof showroo
     // A flush metal inlay defines the front edge without taking up support space.
     detail('champagne', 0, -0.010, base.depth / 2 + 0.002, base.width * 0.55, 0.008, 0.004)
     if (fixture === 'phone' || fixture === 'tablet') {
-      const across = fixture === 'phone' ? 0.049 : 0.106
-      const armHeight = fixture === 'phone' ? 0.145 : 0.205
+      const { railX: across, height: armHeight } = cradle[fixture]
       for (const u of [-across, across]) {
         detail('shadow', u, 0.011, 0.018, 0.024, 0.022, 0.065)
-        detail('titanium', u, 0.021, 0.046, 0.024, 0.042, 0.012)
-        detail('titanium', u, armHeight / 2, -0.035, 0.018, armHeight + 0.012, 0.025, -0.27)
+        detail('titanium', u, 0.021, 0.037, 0.019, 0.032, 0.012)
+        detail('titanium', u, armHeight / 2, cradle.backIntercept - armHeight / 2 * Math.tan(cradle.recline),
+          0.018, armHeight + 0.006, cradle.backThickness, -cradle.recline)
       }
-    } else if (fixture === 'headphone' || fixture === 'watch') {
+    } else if (fixture === 'watch') {
+      // A side-mounted saddle passes through the strap loop, leaving its bottom clear.
       const rise = supportY - deck
-      const hanging = fixture === 'headphone'
-      const saddleHeight = hanging ? 0.024 : 0.038
-      detail('titanium', 0, (rise - saddleHeight) / 2, 0, 0.036, rise - saddleHeight, 0.034)
-      detail('shadow', 0, rise - saddleHeight / 2, 0,
-        hanging ? 0.14 : 0.062, saddleHeight, hanging ? 0.065 : 0.073)
+      detail('titanium', -0.043, rise / 2 - 0.005, 0, 0.012, rise - 0.010, 0.018)
+      detail('titanium', -0.026, rise - 0.013, 0, 0.041, 0.008, 0.018)
+      detail('shadow', 0, rise - 0.008, 0, 0.036, 0.016, 0.024)
     } else if (fixture === 'tray') {
       detail('shadow', 0, 0.009, -0.10, 0.26, 0.018, 0.023)
       for (const u of [-0.12, 0.12]) detail('shadow', u, 0.009, 0.002, 0.02, 0.018, 0.185)

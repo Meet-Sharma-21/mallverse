@@ -6,6 +6,8 @@ import { lightShowroom } from './lighting'
 import { buildShowroom } from './architecture'
 import { layout, viewpoints, type Viewpoint } from './layout'
 import { loadSurfaceImages, type SurfaceImages } from './surfaceMaps'
+import type { ProductDefinition } from '../../products/types'
+import { ShowroomProducts } from './ShowroomProducts'
 import './showroom.css'
 
 function ShowroomFallback() {
@@ -72,7 +74,8 @@ function OverviewCamera({ view, revision }: { view: Viewpoint; revision: number 
   return null
 }
 
-export default function NexTechShowroom() {
+export default function NexTechShowroom({ products }: { products: readonly ProductDefinition[] }) {
+  const [productStatus, setProductStatus] = useState('')
   const [view, setView] = useState<Viewpoint>('aisle')
   const [revision, setRevision] = useState(0)
   const [images, setImages] = useState<SurfaceImages | null>(null)
@@ -97,9 +100,11 @@ export default function NexTechShowroom() {
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
             fallback={<ShowroomFallback />}>
             <NexTechZone images={images} />
+            <ShowroomProducts products={products} onStatus={setProductStatus} />
             <OverviewCamera view={view} revision={revision} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
         </div>
+        {productStatus && <p role="status">{productStatus}</p>}
         {images && (!images.marble || !images.metal) && <p role="status">
           Using a simplified finish for {[
             !images.marble && 'marble', !images.metal && 'titanium',

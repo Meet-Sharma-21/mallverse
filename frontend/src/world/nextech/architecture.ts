@@ -36,7 +36,9 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
       box('wall', sign * (side - 0.08), height / 2, z, 0.16, height - 0.12, bayDepth)
       box('champagne', sign * (side - 0.18), 2.04, z, 0.09, 2.48, bayDepth * 0.77)
       box('bayBacking', sign * (side - 0.24), shelfLights.backingY, z, 0.12, shelfLights.backingHeight, bayDepth * 0.763)
-      for (const y of shelfLights.levels) {
+      for (const level of shelfLights.levels) {
+        // Extra headroom above the television and its integrated stand.
+        const y = level + (sign === 1 && bay === 0 && level === shelfLights.levels[1] ? 0.24 : 0)
         box('titanium', sign * wallShelf.x, y, z, wallShelf.width, wallShelf.thickness, bayDepth * 0.69)
         box('warm', sign * (side - 0.68), y - shelfLights.underShelf, z, 0.15, 0.014, bayDepth * 0.67)
       }
