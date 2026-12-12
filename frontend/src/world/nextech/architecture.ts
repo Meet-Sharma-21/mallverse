@@ -1,10 +1,13 @@
 import { showroomGeometry } from './geometry'
 import { shelfLights, type Footprint } from './staticLighting'
-import { layout } from './layout'
+import { islands, islandTop, layout, wallBay, wallShelf } from './layout'
+import { addDisplayFixtures } from './displayFixtures'
+import { addRetailSignage } from './signage'
 import type { SurfaceImages } from './surfaceMaps'
 
 export function buildShowroom(images: SurfaceImages, anisotropy: number) {
-  const { zone, box, slab, brand, assemble, dispose } = showroomGeometry(images, anisotropy)
+  const geometry = showroomGeometry(images, anisotropy)
+  const { zone, box, slab, brand, assemble, dispose } = geometry
   const { width, depth, height, entrance } = layout
   const side = width / 2, front = depth / 2, rear = -front
   box('shadow', 0, -0.14, 0, width, 0.20, depth)
@@ -28,13 +31,13 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
     box('champagne', sign * (entrance / 2 + 0.12), 0.005, 0, 0.016, 0.01, depth)
     // Three recessed merchandising bays, each with floating shelves and a lit reveal.
     for (let bay = 0; bay < 3; bay++) {
-      const z = (bay - 1) * depth / 3
-      const bayDepth = depth / 3 - 0.12
+      const z = (bay - 1) * wallBay.spacing
+      const bayDepth = wallBay.depth
       box('wall', sign * (side - 0.08), height / 2, z, 0.16, height - 0.12, bayDepth)
       box('champagne', sign * (side - 0.18), 2.04, z, 0.09, 2.48, bayDepth * 0.77)
       box('bayBacking', sign * (side - 0.24), shelfLights.backingY, z, 0.12, shelfLights.backingHeight, bayDepth * 0.763)
       for (const y of shelfLights.levels) {
-        box('titanium', sign * (side - 0.53), y, z, 0.63, 0.085, bayDepth * 0.69)
+        box('titanium', sign * wallShelf.x, y, z, wallShelf.width, wallShelf.thickness, bayDepth * 0.69)
         box('warm', sign * (side - 0.68), y - shelfLights.underShelf, z, 0.15, 0.014, bayDepth * 0.67)
       }
       box('diffuser', sign * (side - 0.32), shelfLights.headerY, z, 0.08, 0.042, bayDepth * 0.69)
@@ -90,9 +93,7 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
     slab('champagne', x, top - 0.093, z, w, 0.06, d, 0.33)
     slab('pearl', x, top - 0.032, z, w, 0.064, d, 0.33)
   }
-  for (const x of [-width * 0.22, width * 0.22]) {
-    for (const z of [-depth * 0.16, depth * 0.16]) counter(x, z, width * 0.21, 1.8, 0.97)
-  }
+  for (const { x, z } of Object.values(islands)) counter(x, z, islandTop.width, islandTop.depth, islandTop.y)
   // Reception has a standing-height stone front and a lower work surface behind it.
   const deskX = -width * 0.26, deskZ = rear + 2.0
   plinth('shadow', { x: deskX, z: deskZ, width: 3.9, depth: 1.30, radius: 0.12 })
@@ -102,6 +103,11 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
   box('titanium', deskX, 0.78, deskZ - 0.31, 3.96, 0.09, 0.92)
   box('obsidian', deskX - 1.91, 0.43, deskZ - 0.31, 0.12, 0.70, 0.88)
   brand(deskX, 0.64, deskZ + 0.73, 2.05, 0.385)
+  // A recessed valet tray on the marble counter.
+  const trayX = deskX - 1.35, trayZ = deskZ + 0.39, trayTop = 1.17
+  slab('obsidian', trayX, trayTop + 0.015, trayZ, 0.48, 0.030, 0.36, 0.038)
+  for (const x of [trayX - 0.20, trayX + 0.20]) box('titanium', x, trayTop + 0.043, trayZ, 0.016, 0.026, 0.26)
+  box('champagne', trayX, trayTop + 0.038, trayZ - 0.13, 0.40, 0.016, 0.016)
 
 
   // Layered ceiling raft and two long rows of inset neutral light slots.
@@ -119,6 +125,11 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
     }
   }
 
+  addDisplayFixtures(geometry)
+  const disposeSignage = addRetailSignage(geometry)
   assemble(feet)
-  return { zone, dispose }
+  return { zone, dispose: () => {
+    disposeSignage()
+    dispose()
+  } }
 }

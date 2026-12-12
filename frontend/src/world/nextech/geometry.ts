@@ -16,7 +16,7 @@ function slabGeometry(w: number, h: number, d: number, r: number) {
   s.lineTo(-x, -z + r); s.quadraticCurveTo(-x, -z, -x + r, -z)
   const bevel = Math.min(0.014, h / 5)
   const geometry = new ExtrudeGeometry(s, { depth: h - 2 * bevel, bevelSize: bevel,
-    bevelThickness: bevel, bevelSegments: 2, curveSegments: 8 })
+    bevelThickness: bevel, bevelSegments: 2, curveSegments: r < 0.05 ? 3 : 8 })
   geometry.translate(0, 0, bevel - h / 2)
   return geometry.rotateX(-Math.PI / 2)
 }
@@ -31,7 +31,7 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
   const batches = new Map<string, { geometry: BufferGeometry; finish: Finish; matrices: Matrix4[] }>()
   const transform = new Object3D()
   function part(geometry: BufferGeometry, finish: Finish, x: number, y: number, z: number,
-    w = 1, h = 1, d = 1, yaw = 0) {
+    w = 1, h = 1, d = 1, yaw = 0, pitch = 0) {
     const key = geometry.uuid + finish
     let batch = batches.get(key)
     if (!batch) {
@@ -40,21 +40,21 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
     }
     transform.position.set(x, y, z)
     transform.scale.set(w, h, d)
-    transform.rotation.set(0, yaw, 0)
+    transform.rotation.set(pitch, yaw, 0, 'YXZ')
     transform.updateMatrix()
     batch.matrices.push(transform.matrix.clone())
   }
-  function box(f: Finish, x: number, y: number, z: number, w: number, h: number, d: number) {
-    part(unit, f, x, y, z, w, h, d)
+  function box(f: Finish, x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0, pitch = 0) {
+    part(unit, f, x, y, z, w, h, d, yaw, pitch)
   }
-  function slab(f: Finish, x: number, y: number, z: number, w: number, h: number, d: number, r: number) {
+  function slab(f: Finish, x: number, y: number, z: number, w: number, h: number, d: number, r: number, yaw = 0) {
     const key = [w, h, d, r].join(',')
     let geometry = geometries.get(key)
     if (!geometry) {
       geometry = slabGeometry(w, h, d, r)
       geometries.set(key, geometry)
     }
-    part(geometry, f, x, y, z)
+    part(geometry, f, x, y, z, 1, 1, 1, yaw)
   }
 
   const signPlane = new PlaneGeometry()
