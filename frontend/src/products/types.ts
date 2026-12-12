@@ -1,4 +1,6 @@
 export type ProductCameraConfig = Readonly<{
+  // Optional display orientation applied before computing model bounds.
+  modelPitchDegrees?: number
   fieldOfViewDegrees?: number
   // Horizontal angle about the model. Zero faces it from positive Z.
   displayAzimuthDegrees?: number
@@ -11,6 +13,8 @@ export type ProductDefinition = Readonly<{
   categoryId: string
   storeId: string
   modelUrl: string
-  assetLicenceRef: string
+  // Local preview candidates are pending publication review.
+  assetLicenceRef: string | null
+  localPreview?: true
   camera?: ProductCameraConfig
 }>

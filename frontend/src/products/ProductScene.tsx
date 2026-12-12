@@ -1,8 +1,11 @@
 import { useGLTF } from '@react-three/drei'
 import { Canvas, type ThreeEvent } from '@react-three/fiber'
 import { Suspense, useEffect, useMemo } from 'react'
-import { Box3, Mesh, NeutralToneMapping, Vector3 } from 'three'
+import { Box3, MathUtils, Mesh, NeutralToneMapping, Vector3 } from 'three'
 import InspectionCamera, { type InspectionMode } from './InspectionCamera'
+import PreviewEarbuds from './PreviewEarbuds'
+import { earbudsInspectionModel } from './previewEarbudHinge'
+import PreviewFinishes from './PreviewFinishes'
 import ProductStudioSet, { productShadowLayer } from './ProductStudioSet'
 import type { ProductDefinition } from './types'
 
@@ -20,10 +23,14 @@ type InspectionProps = {
 }
 
 function ProductStudio({ product, ...props }: InspectionProps) {
-  const { scene } = useGLTF(product.modelUrl, false, false)
+  const { scene, animations } = useGLTF(product.modelUrl, false, false)
+  const preview = import.meta.env.DEV && product.localPreview
+  const animateEarbuds = preview && product.id === 'ELEC-EB-001'
+  const pitch = product.camera?.modelPitchDegrees ?? 0
   const { model, dimensions } = useMemo(() => {
     // The copy owns its transforms. Geometry, materials and textures belong to the loader cache.
     const model = scene.clone(true)
+    model.rotateX(MathUtils.degToRad(pitch))
     model.traverse(object => {
       if (object instanceof Mesh) {
         object.castShadow = true
@@ -34,7 +41,9 @@ function ProductStudio({ product, ...props }: InspectionProps) {
     const center = bounds.getCenter(new Vector3())
     model.position.sub(new Vector3(center.x, bounds.min.y, center.z))
     return { model, dimensions: bounds.getSize(new Vector3()) }
-  }, [scene])
+  }, [pitch, scene])
+  const inspectionModel = useMemo(() => animateEarbuds ? earbudsInspectionModel(model, animations) : undefined,
+    [animateEarbuds, model, animations])
   const span = Math.max(dimensions.x, dimensions.y, dimensions.z)
   const { mode, onHover, onReady, onSelect, ...cameraProps } = props
   useEffect(onReady, [onReady])
@@ -50,7 +59,9 @@ function ProductStudio({ product, ...props }: InspectionProps) {
         onClick={mode === 'display' ? (event: ThreeEvent<MouseEvent>) => {
           if (event.button === 0 && event.delta <= 5) onSelect()
         } : undefined} />
-      <InspectionCamera model={model} dimensions={dimensions} mode={mode} config={product.camera} {...cameraProps} />
+      {preview && <PreviewFinishes model={model} id={product.id} />}
+      {animateEarbuds && <PreviewEarbuds model={model} clips={animations} mode={mode} reducedMotion={props.reducedMotion} />}
+      <InspectionCamera model={model} inspectionModel={inspectionModel} dimensions={dimensions} mode={mode} config={product.camera} {...cameraProps} />
     </>
   )
 }

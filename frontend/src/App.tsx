@@ -1,14 +1,17 @@
 import { lazy, Suspense, useState } from 'react'
 import ProductViewer from './products/ProductViewer'
 import { productCatalogue } from './products/catalog'
+import { premiumPreviewMode, previewProduct } from './products/premiumPreview'
 import './App.css'
 
 const NexTechShowroom = lazy(() => import('./world/nextech/NexTechShowroom'))
+const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
 
 export default function App() {
-  const [view, setView] = useState<'showroom' | 'product'>('showroom')
+  const [view, setView] = useState<'showroom' | 'product'>(isPreview ? 'product' : 'showroom')
   const [product, setProduct] = useState(featuredProduct)
+  const [usePremium, setUsePremium] = useState(true)
   return (
     <main className="showcase">
       <header className="masthead">
@@ -24,6 +27,16 @@ export default function App() {
         </Suspense>
       ) : (
         <>
+          {isPreview && (
+            <label className="product-picker">
+              Local collection
+              <select value={usePremium ? 'premium' : 'original'}
+                onChange={event => setUsePremium(event.target.value === 'premium')}>
+                <option value="premium">Premium candidates</option>
+                <option value="original">Original collection</option>
+              </select>
+            </label>
+          )}
           <label className="product-picker">
             Choose a product
             <select value={product.id} onChange={event => {
@@ -33,7 +46,7 @@ export default function App() {
               {productCatalogue.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
-          <ProductViewer product={product} />
+          <ProductViewer product={isPreview && usePremium ? previewProduct(product, import.meta.env.BASE_URL) : product} />
         </>
       )}
     </main>
