@@ -21,3 +21,25 @@
 .masthead button { cursor: pointer; border: 1px solid transparent; border-radius: 2rem; background: transparent; color: #c3beb7; font: 500 0.88rem system-ui, sans-serif; padding: 0.5rem 0.85rem; min-height: 44px; }
 .masthead button[aria-pressed="true"] { color: #f4e1c4; background: #2b2722; border-color: #78674f; }
 .masthead button:focus-visible { outline: 2px solid #e7c99f; outline-offset: 2px; }
+
+.product-picker {
+  max-width: 84rem;
+  margin: 1rem auto 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  color: #d7bc93;
+  font-size: 0.88rem;
+}
+.product-picker select {
+  width: min(100%, 18rem);
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #78674f;
+  border-radius: 0.5rem;
+  background: #262320;
+  color: #f4e1c4;
+  font: inherit;
+}
+.product-picker select:focus-visible { outline: 2px solid #e7c99f; outline-offset: 2px; }

@@ -10,7 +10,7 @@ function subscribeMotion(listener: () => void) {
   return () => motionPreference.removeEventListener('change', listener)
 }
 
-class ViewerBoundary extends Component<{ children: ReactNode; modelUrl: string }> {
+class ViewerBoundary extends Component<{ children: ReactNode; product: ProductDefinition }> {
   state: { error: Error | null } = { error: null }
 
   static getDerivedStateFromError(error: Error) {
@@ -22,8 +22,8 @@ class ViewerBoundary extends Component<{ children: ReactNode; modelUrl: string }
     if (!error) return this.props.children
 
     // React Three Fiber prefixes loader errors with the requested URL.
-    const message = error.message?.startsWith(`Could not load ${this.props.modelUrl}:`)
-      ? 'The product model could not load. Refresh the page to try again.'
+    const message = error.message?.startsWith(`Could not load ${this.props.product.modelUrl}:`)
+      ? `${this.props.product.name} could not load. Choose another product or refresh to try again.`
       : 'The 3D viewer could not start. Enable WebGL 2 and hardware acceleration, then refresh.'
     return <p className="viewer-message" role="alert">{message}</p>
   }
@@ -128,7 +128,7 @@ function ProductViewerSession({ product }: { product: ProductDefinition }) {
         <p className="product-label">Product Experience</p>
         <h1 id={titleId}>{product.name}</h1>
       </header>
-      <ViewerBoundary modelUrl={product.modelUrl}>
+      <ViewerBoundary product={product}>
         <div className="product-stage" data-hovered={hovering && mode === 'display'}
           onPointerDownCapture={startGesture}
           onPointerMoveCapture={trackGesture}

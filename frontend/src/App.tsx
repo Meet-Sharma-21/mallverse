@@ -8,6 +8,7 @@ const [featuredProduct] = productCatalogue
 
 export default function App() {
   const [view, setView] = useState<'showroom' | 'product'>('showroom')
+  const [product, setProduct] = useState(featuredProduct)
   return (
     <main className="showcase">
       <header className="masthead">
@@ -21,7 +22,20 @@ export default function App() {
         <Suspense fallback={<p role="status">Loading NexTech Showroom…</p>}>
           <NexTechShowroom />
         </Suspense>
-      ) : <ProductViewer product={featuredProduct} />}
+      ) : (
+        <>
+          <label className="product-picker">
+            Choose a product
+            <select value={product.id} onChange={event => {
+              const selection = productCatalogue.find(item => item.id === event.target.value)
+              if (selection) setProduct(selection)
+            }}>
+              {productCatalogue.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <ProductViewer product={product} />
+        </>
+      )}
     </main>
   )
 }
