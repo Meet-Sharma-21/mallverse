@@ -78,6 +78,188 @@ This document records the sources, licences and usage permissions of third-party
 - Intended usage: NexTech metallic frames, shelves, display fixtures and architectural detailing
 - Visual quality validation: Pending
 
+## Asset 004 — Smartphone
+
+- Asset ID: ELEC-SP-001
+- Category: Electronics
+- Asset name: Mobile Phone
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/mobile-phone
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 11 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,732,844 bytes
+- Triangle count: 19,280
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/smartphones/nextech-smartphone-silver.glb
+- Intended usage: NexTech smartphone display and product inspection
+- Visual quality validation: Pending
+
+## Asset 005 — Laptop
+
+- Asset ID: ELEC-LP-001
+- Category: Electronics
+- Asset name: Open Laptop Computer
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/open-laptop-computer
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 11 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,337,956 bytes
+- Triangle count: 18,510
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/laptops/nextech-laptop.glb
+- Intended usage: NexTech laptop display and product inspection
+- Visual quality validation: Pending
+
+## Asset 006 — Tablet
+
+- Asset ID: ELEC-TAB-001
+- Category: Electronics
+- Asset name: Tablet Computer
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/tablet-computer
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 11 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,277,324 bytes
+- Triangle count: 19,406
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/tablets/nextech-tablet.glb
+- Intended usage: NexTech tablet display and product inspection
+- Visual quality validation: Pending
+
+## Asset 007 — Smartwatch
+
+- Asset ID: ELEC-SW-001
+- Category: Electronics
+- Asset name: Square Smartwatch
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/square-smartwatch
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 11 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,547,112 bytes
+- Triangle count: 19,866
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/smartwatches/nextech-smartwatch.glb
+- Intended usage: NexTech wearable electronics display and product inspection
+- Visual quality validation: Pending
+
+## Asset 008 — Television
+
+- Asset ID: ELEC-TV-001
+- Category: Electronics
+- Asset name: Flat Screen TV
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/flat-screen-tv
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 11 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,223,476 bytes
+- Triangle count: 19,570
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/televisions/nextech-television.glb
+- Intended usage: NexTech television display and product inspection
+- Visual quality validation: Pending
+
+## Asset 009 — Wireless Earbuds
+
+- Asset ID: ELEC-EB-001
+- Category: Electronics
+- Asset name: Wireless Earbuds Case
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/wireless-earbuds-case
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 12 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,070,292 bytes
+- Triangle count: 19,134
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/earbuds/nextech-wireless-earbuds.glb
+- Intended usage: NexTech audio accessories display and product inspection
+- Visual quality validation: Pending
+
+## Asset 010 — Computer Monitor
+
+- Asset ID: ELEC-MON-001
+- Category: Electronics
+- Asset name: Desktop Computer Monitor
+- Provider: Mint
+- Source: https://mint.gg/free-3d-models/desktop-computer-monitor
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 12 December 2026
+- Format: GLB (glTF 2.0)
+- File size: 1,156,864 bytes
+- Triangle count: 18,888
+- Meshes: 1
+- Materials: 1
+- Embedded textures: 3
+- Animations: None
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: Filename renamed only
+- Local path: frontend/public/models/electronics/monitors/nextech-monitor.glb
+- Intended usage: NexTech computer monitor display and product inspection
+- Visual quality validation: Pending
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.
