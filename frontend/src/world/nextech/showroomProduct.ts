@@ -101,7 +101,7 @@ export async function loadShowroomProduct(product: ProductDefinition, location: 
         }
       }
     }
-    const display = placeProduct(model, product, location)
+    const { display, selection } = placeProduct(model, product, location)
     await reduceDenseGeometry(display, geometry, signal)
     batchStaticParts(display, geometry)
     const rendered = new Set<BufferGeometry>()
@@ -109,7 +109,7 @@ export async function loadShowroomProduct(product: ProductDefinition, location: 
     for (const buffer of geometry) {
       if (!rendered.has(buffer)) { buffer.dispose(); geometry.delete(buffer) }
     }
-    return { display, dispose }
+    return { display, selection, dispose }
   } catch (error) {
     dispose()
     throw error

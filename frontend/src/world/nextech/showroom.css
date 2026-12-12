@@ -13,3 +13,19 @@
   .zone-stage { height: clamp(20rem, 55svh, 32rem); }
   .zone-controls p { flex-basis: 100%; }
 }
+
+.zone-stage { position: relative; }
+/* OrbitControls sets an inline cursor on the canvas. */
+.zone-stage[data-product-hovered="true"] canvas { cursor: pointer !important; }
+.zone-product-hint, .zone-selection-panel {
+  color: #f3ede4;
+  background: #202120;
+  border: 1px solid #55534e;
+  border-radius: 0.5rem;
+}
+.zone-product-hint { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.65rem; pointer-events: none; }
+.zone-selection { padding-top: 0; }
+.zone-selection-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; padding: 0.3rem 0.3rem 0.3rem 0.75rem; }
+.zone-product-menu > summary { padding: 0.55rem 0.75rem; cursor: pointer; }
+.zone-product-menu > div { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.45rem 0; }
+.zone-product-menu button[aria-pressed="true"] { border-color: #e7c99f; }

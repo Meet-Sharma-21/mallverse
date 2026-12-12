@@ -2,6 +2,7 @@ import { Box3, Group, MathUtils, Mesh, Quaternion, Raycaster, Vector3, type Obje
 import type { ProductDefinition } from '../../products/types'
 import type { CatalogueProductId } from '../../products/catalog'
 import { cradle, type DisplayLocation } from './displayLocations'
+import type { ProductSelection } from './productSelection'
 
 export const defaultProductScale = { laptop: 50, tablet: 35 } as const satisfies Record<string, number>
 
@@ -99,8 +100,9 @@ export function placeProduct(model: Group, product: ProductDefinition, location:
 
   const display = new Group()
   display.name = location.id
-  display.userData = { productId: product.id, displayLocationId: location.id,
-    collection: preview ? 'premium' : 'original', metresPerModelUnit: scale }
+  const selection: ProductSelection = { productId: location.intendedProductId, displayLocationId: location.id,
+    collection: preview ? 'premium' : 'original' }
+  display.userData = { ...selection, metresPerModelUnit: scale }
   display.add(tilted)
   if (stylus) {
     // Turn the pencil's long axis onto the deck, then ground its actual lowest vertex.
@@ -117,5 +119,5 @@ export function placeProduct(model: Group, product: ProductDefinition, location:
   }
   display.position.set(...location.position)
   display.rotation.y = location.yaw
-  return display
+  return { display, selection }
 }

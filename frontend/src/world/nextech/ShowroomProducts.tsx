@@ -1,18 +1,25 @@
 import { useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { useEffect, type Dispatch, type SetStateAction } from 'react'
 import { Group } from 'three'
 import { productCatalogue } from '../../products/catalog'
 import type { ProductDefinition } from '../../products/types'
 import { displayLocations } from './displayLocations'
 import { loadShowroomProduct } from './showroomProduct'
+import { createProductPicker, type ProductSelection } from './productSelection'
+import { bindShowroomPointer } from './showroomPointer'
 
-export function ShowroomProducts({ products, onStatus }: {
+export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onSelect }: {
   products: readonly ProductDefinition[]
   onStatus: (message: string) => void
+  onAvailable: Dispatch<SetStateAction<ProductSelection[]>>
+  onHover: (product: ProductSelection | null) => void
+  onSelect: (product: ProductSelection | null) => void
 }) {
   const get = useThree(state => state.get)
   useEffect(() => {
-    const { scene, invalidate } = get()
+    const { scene, invalidate, gl } = get()
+    const picker = createProductPicker(scene.getObjectByName('NexTech'))
+    const unbindPointer = bindShowroomPointer(gl.domElement, () => get().camera, picker.pick, onHover, onSelect)
     const controller = new AbortController()
     const group = new Group()
     group.name = 'NexTech products'
@@ -32,10 +39,12 @@ export function ShowroomProducts({ products, onStatus }: {
         let loaded = false
         for (const candidate of candidates) {
           try {
-            const { display, dispose } = await loadShowroomProduct(candidate, location, controller.signal)
+            const { display, selection, dispose } = await loadShowroomProduct(candidate, location, controller.signal)
             if (controller.signal.aborted) { dispose(); return }
             group.add(display)
             releases.push(dispose)
+            picker.register(display, selection)
+            onAvailable(previous => [...previous, selection])
             if (candidate !== product) notices.push(`${product.name} uses the original model.`)
             loaded = true
             invalidate()
@@ -51,10 +60,14 @@ export function ShowroomProducts({ products, onStatus }: {
     void populate()
     return () => {
       controller.abort()
+      unbindPointer()
+      picker.clear()
+      onAvailable([])
+      onSelect(null)
       group.removeFromParent()
       for (const release of releases) release()
       invalidate()
     }
-  }, [get, onStatus, products])
+  }, [get, onAvailable, onHover, onSelect, onStatus, products])
   return null
 }
