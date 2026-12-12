@@ -1,7 +1,8 @@
 import { Component, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
-import { NeutralToneMapping, PMREMGenerator, Vector3 } from 'three'
+import { NeutralToneMapping, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { lightShowroom } from './lighting'
 import { buildShowroom } from './architecture'
 import { layout, viewpoints, type Viewpoint } from './layout'
 import { loadSurfaceImages, type SurfaceImages } from './surfaceMaps'
@@ -23,36 +24,23 @@ export function NexTechZone({ images }: { images: SurfaceImages }) {
     const { gl, scene, invalidate } = get()
     const { zone, dispose } = buildShowroom(images, Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1)
     scene.add(zone)
-    scene.updateMatrixWorld(true)
-    // Bake local ceiling diffusers, finishes and surrounding architecture into one reflection probe.
-    const generator = new PMREMGenerator(gl)
-    const probe = generator.fromScene(scene, 0.025, 0.1, 48,
-      { size: 128, position: new Vector3(0, layout.height * 0.46, 0) })
-    generator.dispose()
-    const previous = scene.environment
-    scene.environment = probe.texture
-    invalidate()
-    return () => {
-      scene.environment = previous
+    const releaseZone = () => {
       scene.remove(zone)
-      probe.dispose()
       dispose()
     }
+    try {
+      const releaseLighting = lightShowroom(scene, gl)
+      invalidate()
+      return () => {
+        releaseLighting()
+        releaseZone()
+      }
+    } catch (error) {
+      releaseZone()
+      throw error
+    }
   }, [get, images])
-  return (
-    <>
-      <hemisphereLight args={['#f0f3fa', '#cac4bd', 1.85]} />
-      <directionalLight castShadow position={[1.5, layout.height - 0.4, layout.depth * 0.32]}
-        intensity={1.05} color="#fff9f1" shadow-mapSize={[1024, 1024]}
-        shadow-camera-left={-12} shadow-camera-right={12} shadow-camera-top={8}
-        shadow-camera-bottom={-8} shadow-camera-far={35} shadow-normalBias={0.025}
-        shadow-autoUpdate={false} shadow-needsUpdate />
-      <spotLight position={[0, layout.height - 0.4, -layout.depth * 0.25]}
-        target-position={[0, 2, -layout.depth / 2]} onUpdate={light => light.target.updateMatrixWorld()} intensity={45}
-        angle={1.06} penumbra={0.94} color="#ffe7c4" />
-      <pointLight position={[-layout.width * 0.25, layout.height - 0.5, 1]} intensity={13} color="#fff8ed" />
-    </>
-  )
+  return null
 }
 
 function OverviewCamera({ view, revision }: { view: Viewpoint; revision: number }) {
@@ -108,7 +96,6 @@ export default function NexTechShowroom() {
             camera={{ fov: 64, near: 0.08, far: 60 }}
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
             fallback={<ShowroomFallback />}>
-            <color attach="background" args={['#c3c1bd']} />
             <NexTechZone images={images} />
             <OverviewCamera view={view} revision={revision} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}

@@ -1,4 +1,5 @@
 import { showroomGeometry } from './geometry'
+import { shelfLights, type Footprint } from './staticLighting'
 import { layout } from './layout'
 import type { SurfaceImages } from './surfaceMaps'
 
@@ -7,6 +8,11 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
   const { width, depth, height, entrance } = layout
   const side = width / 2, front = depth / 2, rear = -front
   box('shadow', 0, -0.14, 0, width, 0.20, depth)
+  const feet: Footprint[] = []
+  function plinth(finish: 'obsidian' | 'shadow', foot: Footprint) {
+    feet.push(foot)
+    slab(finish, foot.x, 0.075, foot.z, foot.width, 0.15, foot.depth, foot.radius)
+  }
   const columns = 8, rows = 10
   const tileW = width / columns, tileD = depth / rows
   for (let col = 0; col < columns; col++) {
@@ -26,12 +32,12 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
       const bayDepth = depth / 3 - 0.12
       box('wall', sign * (side - 0.08), height / 2, z, 0.16, height - 0.12, bayDepth)
       box('champagne', sign * (side - 0.18), 2.04, z, 0.09, 2.48, bayDepth * 0.77)
-      box('obsidian', sign * (side - 0.24), 2.04, z, 0.12, 2.43, bayDepth * 0.763)
-      for (const y of [1.0, 1.82]) {
+      box('bayBacking', sign * (side - 0.24), shelfLights.backingY, z, 0.12, shelfLights.backingHeight, bayDepth * 0.763)
+      for (const y of shelfLights.levels) {
         box('titanium', sign * (side - 0.53), y, z, 0.63, 0.085, bayDepth * 0.69)
-        box('warm', sign * (side - 0.68), y - 0.048, z, 0.15, 0.014, bayDepth * 0.67)
+        box('warm', sign * (side - 0.68), y - shelfLights.underShelf, z, 0.15, 0.014, bayDepth * 0.67)
       }
-      box('diffuser', sign * (side - 0.32), 3.14, z, 0.08, 0.042, bayDepth * 0.69)
+      box('diffuser', sign * (side - 0.32), shelfLights.headerY, z, 0.08, 0.042, bayDepth * 0.69)
     }
     // Three glass lites flank each side of the open entry portal.
     const lite = (side - entrance / 2) / 3
@@ -72,7 +78,7 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
 
   // Cantilevered pearl counters, champagne edges, and recessed fluted bases.
   function counter(x: number, z: number, w: number, d: number, top: number) {
-    slab('obsidian', x, 0.075, z, w - 0.35, 0.15, d - 0.32, 0.24)
+    plinth('obsidian', { x, z, width: w - 0.35, depth: d - 0.32, radius: 0.24 })
     slab('titanium', x, top / 2, z, w - 0.5, top - 0.18, d - 0.48, 0.23)
     for (const face of [-1, 1]) {
       for (let rib = -w / 2 + 0.55; rib <= w / 2 - 0.55; rib += 0.10) {
@@ -89,7 +95,7 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
   }
   // Reception has a standing-height stone front and a lower work surface behind it.
   const deskX = -width * 0.26, deskZ = rear + 2.0
-  slab('shadow', deskX, 0.075, deskZ, 3.9, 0.15, 1.30, 0.12)
+  plinth('shadow', { x: deskX, z: deskZ, width: 3.9, depth: 1.30, radius: 0.12 })
   slab('obsidian', deskX, 0.54, deskZ + 0.39, 4.15, 0.92, 0.64, 0.15)
   slab('champagne', deskX, 1.03, deskZ + 0.39, 4.20, 0.06, 0.69, 0.15)
   slab('stone', deskX, 1.11, deskZ + 0.39, 4.26, 0.12, 0.74, 0.15)
@@ -101,7 +107,7 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
   // Layered ceiling raft and two long rows of inset neutral light slots.
   slab('titanium', 0, height - 0.12, 0, width * 0.43, 0.24, depth * 0.82, 1.0)
   slab('warm', 0, height - 0.255, 0, width * 0.43 - 0.12, 0.034, depth * 0.82 - 0.12, 0.98)
-  slab('wall', 0, height - 0.30, 0, width * 0.43 - 0.26, 0.07, depth * 0.82 - 0.26, 0.91)
+  slab('soffit', 0, height - 0.30, 0, width * 0.43 - 0.26, 0.07, depth * 0.82 - 0.26, 0.91)
   for (const sign of [-1, 1]) {
     for (let i = 0; i < 5; i++) {
       const z = (i - 2) * depth / 5
@@ -113,6 +119,6 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
     }
   }
 
-  assemble()
+  assemble(feet)
   return { zone, dispose }
 }

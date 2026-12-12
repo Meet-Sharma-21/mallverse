@@ -1,4 +1,5 @@
 import { BoxGeometry, BufferGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, Shape, type Texture } from 'three'
+import { applyFloorLighting, type Footprint } from './staticLighting'
 import { createPalette } from './materials'
 import type { SurfaceImages } from './surfaceMaps'
 
@@ -62,7 +63,8 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
     part(signPlane, 'sign', x, y, z, w, h, 1, yaw)
   }
 
-  function assemble() {
+  function assemble(feet: Footprint[]) {
+    applyFloorLighting(palette.stone, feet)
     for (const { geometry, finish, matrices } of batches.values()) {
       // Keep transparent panes individually sortable.
       if (finish === 'glass') {
@@ -85,7 +87,7 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
     for (const geometry of geometries.values()) geometry.dispose()
     const textures = new Set<Texture>()
     for (const material of Object.values(palette)) {
-      for (const map of [material.map, material.roughnessMap, material.normalMap, material.metalnessMap]) {
+      for (const map of [material.map, material.roughnessMap, material.normalMap, material.metalnessMap, material.lightMap, material.aoMap]) {
         if (map) textures.add(map)
       }
       material.dispose()

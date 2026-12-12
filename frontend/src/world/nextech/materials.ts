@@ -1,4 +1,6 @@
-import { CanvasTexture, DoubleSide, MeshStandardMaterial, SRGBColorSpace, Vector2 } from 'three'
+import { CanvasTexture, MeshStandardMaterial, SRGBColorSpace, Vector2 } from 'three'
+import { ceilingWash, shelfWash } from './staticLighting'
+import { layout } from './layout'
 import { surfaceMap, type SurfaceImages } from './surfaceMaps'
 import { applyArchitecturalUV } from './surfaceUV'
 
@@ -42,6 +44,32 @@ function wordmark() {
   return texture
 }
 
+function storefrontGlass() {
+  // A closed pane only needs its front-facing skin. Let the renderer sort each pane
+  // after opaque geometry, without a second backside or transmission pass.
+  const glass = new MeshStandardMaterial({
+    color: '#a7c4c9', roughness: 0.16, metalness: 0, transparent: true, depthWrite: false,
+  })
+  glass.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec2 paneLocal; varying vec2 paneSize;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      paneLocal = position.xy;
+      paneSize = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
+    `)
+    shader.fragmentShader = 'varying vec2 paneLocal; varying vec2 paneSize;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float grazing = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 5.0);
+      // Approximate two air/glass interfaces. Keep the reflected light visible through alpha blending.
+      vec2 edgeDistance = (0.5 - abs(paneLocal)) * paneSize;
+      float edge = 1.0 - smoothstep(0.002, 0.015, min(edgeDistance.x, edgeDistance.y));
+      diffuseColor.a = mix(0.12, 0.76, grazing) + edge * 0.12;
+      outgoingLight = diffuseColor.rgb * 0.34 +
+        (reflectedLight.indirectSpecular + reflectedLight.directSpecular) / diffuseColor.a;
+      #include <opaque_fragment>
+    `)
+  }
+  return glass
+}
+
 export function createPalette({ marble, metal }: SurfaceImages, anisotropy: number) {
   const stone = marble ? new MeshStandardMaterial({
     map: surfaceMap(marble.color, anisotropy, true),
@@ -64,6 +92,10 @@ export function createPalette({ marble, metal }: SurfaceImages, anisotropy: numb
   const lamp = (color: string, intensity: number) =>
     new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity })
   return {
+    bayBacking: new MeshStandardMaterial({ color: '#29292b', roughness: 0.34, metalness: 0.30,
+      lightMap: shelfWash(), lightMapIntensity: 25 }),
+    soffit: new MeshStandardMaterial({ color: '#625f5c', roughness: 0.71, metalness: 0.12,
+      lightMap: ceilingWash(layout.width * 0.43 - 0.26, layout.depth * 0.82 - 0.26), lightMapIntensity: 4 }),
     obsidian: finish('#29292b', 0.34, 0.30),
     shadow: finish('#222225', 0.75),
     wall: finish('#625f5c', 0.71, 0.12),
@@ -71,10 +103,9 @@ export function createPalette({ marble, metal }: SurfaceImages, anisotropy: numb
     titanium,
     champagne: finish('#ba9b70', 0.32, 0.75),
     stone,
-    glass: new MeshStandardMaterial({ color: '#c7dbdc', roughness: 0.11, metalness: 0.23,
-      transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide }),
+    glass: storefrontGlass(),
     warm: lamp('#ffdaaa', 1.4),
-    diffuser: lamp('#fff5e5', 1.9),
+    diffuser: lamp('#fffaf2', 1.35),
     sign: new MeshStandardMaterial({ map: wordmark(), transparent: true, alphaTest: 0.15,
       emissive: '#e6cea3', emissiveIntensity: 0.28, roughness: 0.45 }),
   }
