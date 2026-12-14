@@ -10,7 +10,7 @@ const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreview
 const [featuredProduct] = productCatalogue
 
 export default function App() {
-  const [view, setView] = useState<'showroom' | 'product'>(isPreview ? 'product' : 'showroom')
+  const [view, setView] = useState<'showroom' | 'product'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [usePremium, setUsePremium] = useState(true)
   const collection = useMemo(() => isPreview && usePremium
