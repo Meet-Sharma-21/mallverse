@@ -85,6 +85,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [handoff, setHandoff] = useState<Inspection | null>(null)
   const pendingSelection = useRef<ProductSelection | null>(null)
+  const touchControls = useRef<HTMLDivElement>(null)
   const [restoredView, setRestoredView] = useState<ShowroomViewSnapshot | null>(null)
   useLayoutEffect(() => {
     if (restoredView) player.restore(restoredView.player)
@@ -105,6 +106,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
   const cameraBusy = mode !== 'overview' || !!requested
   const stageMode = mode === 'overview' && closeUp ? 'approaching' : mode
   const canSelect = !cameraBusy && !fading
+  const movementEnabled = perspective !== 'overview' && canSelect && productsReady
   const closeUpName = productCatalogue.find(product => product.id === requested?.productId)?.name
   const cancelButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -243,7 +245,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
             fallback={<ShowroomFallback />}>
             <NexTechZone images={images} />
             <ShowroomMovement player={player} look={look} pending={pendingSelection}
-              enabled={perspective !== 'overview' && canSelect && productsReady} />
+              enabled={movementEnabled} perspective={perspective} touchControls={touchControls} />
             {character?.asset && <PlayerCharacter asset={character.asset} player={player}
               preview={import.meta.env.DEV && perspective === 'overview' ? locomotion : undefined} />}
             <ShowroomProducts products={products} onReady={setReadyCollection} onStatus={setProductStatus}
@@ -252,6 +254,13 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
               perspective={perspective} player={player.transform} look={look} reducedMotion={reducedMotion}
               restoredView={restoredView} onMode={setMode} onArrival={onArrival} onUnavailable={onUnavailable} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
+          <div ref={touchControls} className="zone-touch-controls" data-player-touch-controls
+            role="group" aria-label="Touch movement controls" hidden={!movementEnabled}>
+            <div className="zone-joystick" aria-hidden="true">
+              <span className="zone-joystick-thumb">Move</span>
+            </div>
+            <button className="zone-sprint" type="button" aria-label="Hold to sprint">Sprint</button>
+          </div>
           {canSelect && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
           {fading && <div className="zone-inspection-fade" aria-hidden="true" />}
         </div>
@@ -265,7 +274,10 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
         <div className="zone-controls">
           <p>Click or tap to inspect · Drag to {perspective === 'first-person' ? 'look' : 'orbit'}
             {perspective !== 'first-person' && ' · Scroll or pinch to zoom'} · V switches camera
-            {perspective !== 'overview' && ' · WASD or arrows to move · Shift to sprint'}</p>
+            {perspective !== 'overview' && <>
+              <span className="zone-keyboard-help"> · WASD or arrows to move · Shift to sprint</span>
+              <span className="zone-touch-help"> · Use the joystick to move · Hold Sprint to run</span>
+            </>}</p>
           <label>Camera
             <select value={perspective} disabled={cameraBusy} onChange={event =>
               changePerspective(event.target.value as ShowroomPerspective)}>

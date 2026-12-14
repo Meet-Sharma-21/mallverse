@@ -13,6 +13,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
   const ndc = new Vector2()
   const startPosition = new Vector3()
   const startRotation = new Quaternion()
+  const touches = new Set<number>()
   let gesture: { id: number; x: number; y: number; product: ProductSelection } | undefined
   let hoverFrame = 0
 
@@ -41,7 +42,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
 
   function down(event: PointerEvent) {
     cancel()
-    if (!event.isPrimary || event.button !== 0) return
+    if ((event.pointerType === 'touch' ? touches.size !== 1 : !event.isPrimary) || event.button !== 0) return
     const product = hit(event.clientX, event.clientY)
     if (!product) return
     const camera = getCamera()
@@ -86,10 +87,21 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
     if (gesture?.id === event.pointerId) cancel()
   }, { signal })
   canvas.addEventListener('pointerleave', cancel, { signal })
-  // OrbitControls captures the first touch, but another finger may land outside the canvas.
-  canvas.ownerDocument.addEventListener('pointerdown', event => {
-    if (!event.isPrimary) cancel()
+  // A finger on a movement control has no part in the canvas tap or pinch.
+  const document = canvas.ownerDocument
+  document.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch' ||
+      (event.target instanceof Element && event.target.closest('[data-player-touch-controls]'))) return
+    touches.add(event.pointerId)
+    if (touches.size > 1) cancel()
   }, { signal, capture: true })
+  function forgetTouch(event: PointerEvent) {
+    touches.delete(event.pointerId)
+  }
+  document.addEventListener('pointerup', forgetTouch, { signal, capture: true })
+  document.addEventListener('pointercancel', forgetTouch, { signal, capture: true })
+  document.addEventListener('visibilitychange', () => { touches.clear(); cancel() }, { signal })
+  document.defaultView?.addEventListener('blur', () => { touches.clear(); cancel() }, { signal })
   canvas.addEventListener('wheel', cancel, { signal, passive: true })
 
   return () => {
