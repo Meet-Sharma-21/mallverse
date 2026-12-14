@@ -21,13 +21,8 @@ class ViewerBoundary extends Component<{ children: ReactNode; product: ProductDe
     return { error }
   }
 
-  componentDidCatch(error: Error) {
-    const { product, onError } = this.props
-    onError()
-    // Keep successful loads cached. A rejected request should be retryable on the next visit.
-    if (isModelLoadError(error, product)) {
-      void import('@react-three/drei').then(({ useGLTF }) => useGLTF.clear(product.modelUrl))
-    }
+  componentDidCatch() {
+    this.props.onError()
   }
 
   render() {

@@ -1,6 +1,5 @@
-import { useGLTF } from '@react-three/drei'
 import { Canvas, type ThreeEvent } from '@react-three/fiber'
-import { Suspense, useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Box3, MathUtils, Mesh, NeutralToneMapping, Vector3 } from 'three'
 import InspectionCamera, { type InspectionMode } from './InspectionCamera'
 import PreviewEarbuds from './PreviewEarbuds'
@@ -8,6 +7,7 @@ import { earbudsInspectionModel } from './previewEarbudHinge'
 import PreviewFinishes from './PreviewFinishes'
 import ProductStudioSet, { productShadowLayer } from './ProductStudioSet'
 import type { ProductDefinition } from './types'
+import { acquireInspectionAsset } from './inspectionAssetCache'
 
 type InspectionProps = {
   product: ProductDefinition
@@ -22,8 +22,10 @@ type InspectionProps = {
   onReady: () => void
 }
 
-function ProductStudio({ product, ...props }: InspectionProps) {
-  const { scene, animations } = useGLTF(product.modelUrl, false, false)
+type Asset = Awaited<ReturnType<typeof acquireInspectionAsset>['result']>
+type LoadResult = { url: string; asset: Asset } | { url: string; error: unknown }
+
+function ProductStudio({ product, asset: { scene, animations }, ...props }: InspectionProps & { asset: Asset }) {
   const preview = import.meta.env.DEV && product.localPreview
   const animateEarbuds = preview && product.id === 'ELEC-EB-001'
   const pitch = product.camera?.modelPitchDegrees ?? 0
@@ -66,13 +68,36 @@ function ProductStudio({ product, ...props }: InspectionProps) {
   )
 }
 
+function InspectionContent(props: InspectionProps) {
+  const { modelUrl } = props.product
+  const [loaded, setLoaded] = useState<LoadResult | null>(null)
+  useEffect(() => {
+    const lease = acquireInspectionAsset(modelUrl)
+    let active = true
+    void lease.result.then(asset => {
+      if (active) setLoaded({ url: modelUrl, asset })
+    }, error => {
+      if (active) setLoaded({ url: modelUrl, error })
+    })
+    return () => {
+      active = false
+      lease.release()
+    }
+  }, [modelUrl])
+
+  const current = loaded?.url === modelUrl ? loaded : null
+  if (current && 'error' in current) throw current.error
+
+  return current ? <ProductStudio {...props} asset={current.asset} /> : null
+}
+
 export default function ProductScene(props: InspectionProps) {
   return (
     <Canvas frameloop="demand" dpr={[1, 1.5]} shadows="variance"
       gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 0.94 }}
       scene={{ environmentIntensity: 0.75 }}
       fallback={<p className="viewer-message">Enable WebGL 2 to view this product.</p>}>
-      <Suspense fallback={null}><ProductStudio {...props} /></Suspense>
+      <InspectionContent {...props} />
     </Canvas>
   )
 }
