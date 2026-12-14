@@ -29,3 +29,13 @@
 .zone-product-menu > summary { padding: 0.55rem 0.75rem; cursor: pointer; }
 .zone-product-menu > div { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.45rem 0; }
 .zone-product-menu button[aria-pressed="true"] { border-color: #e7c99f; }
+
+.zone-inspection-fade {
+  position: absolute;
+  inset: 0;
+  background: #191b1e;
+  pointer-events: none;
+  animation: showroom-fade 160ms ease-out both;
+}
+@keyframes showroom-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .zone-inspection-fade { animation: none; } }

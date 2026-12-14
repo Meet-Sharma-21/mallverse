@@ -60,7 +60,7 @@ export default function InspectionCamera({
   const aspect = useThree(state => state.size.width / state.size.height)
   const invalidate = useThree(state => state.invalidate)
   const controls = useRef<OrbitControls | null>(null)
-  const poses = useRef<{ display: Pose; inspection: Pose } | null>(null)
+  const poses = useRef<{ display: Pose; inspection: Pose; minDistance: number; maxPolarAngle: number } | null>(null)
   const target = useRef(new Vector3())
   const transition = useRef<Transition | null>(null)
   const { fieldOfViewDegrees = 35, displayAzimuthDegrees, inspectionAzimuthDegrees } = config ?? {}
@@ -72,23 +72,35 @@ export default function InspectionCamera({
     model.updateWorldMatrix(true, true)
     camera.aspect = aspect
     camera.fov = MathUtils.clamp(fieldOfViewDegrees, 20, 70)
-    const inspectionCenter = inspectionModel
-      ? new Box3().setFromObject(inspectionModel, true).getCenter(new Vector3())
+    const inspectionBounds = new Box3().setFromObject(inspectionModel ?? model, true)
+    const inspectionCenter = inspectionModel ? inspectionBounds.getCenter(new Vector3())
       : center.clone().addScaledVector(camera.up, dimensions.y * 0.025)
-    poses.current = {
-      display: fitPose(model, camera, center, viewDirection(0.71, 0.21, displayAzimuthDegrees), 1.30),
-      inspection: fitPose(inspectionModel ?? model, camera, inspectionCenter,
-        viewDirection(0.43, 0.25, inspectionAzimuthDegrees), 1.14),
-    }
+    const display = fitPose(model, camera, center, viewDirection(0.71, 0.21, displayAzimuthDegrees), 1.30)
+    const inspectionDirection = viewDirection(0.43, 0.25, inspectionAzimuthDegrees)
+    const inspection = fitPose(inspectionModel ?? model, camera, inspectionCenter, inspectionDirection, 1.14)
     camera.near = dimensions.length() * 0.0125
-    camera.far = poses.current.display.position.distanceTo(center) * 24
+    const tangent = Math.tan(camera.fov * Math.PI / 360)
+    const nearClearance = camera.near * Math.hypot(1, tangent, tangent * aspect)
+    // A sphere about the orbit target encloses every orientation of the model,
+    // including the open earbuds case. Leave room for the whole near plane.
+    const low = inspectionBounds.min.sub(inspectionCenter), high = inspectionBounds.max.sub(inspectionCenter)
+    const radius = Math.hypot(Math.max(-low.x, high.x), Math.max(-low.y, high.y), Math.max(-low.z, high.z))
+    const minDistance = Math.max(dimensions.length() * 0.59, radius + nearClearance)
+    const maxPolarAngle = Math.min(Math.PI * 0.495,
+      Math.acos(MathUtils.clamp((nearClearance - inspectionCenter.y) / minDistance, 0, 1)))
+    const offset = new Spherical().setFromVector3(inspection.position.clone().sub(inspectionCenter))
+    offset.radius = Math.max(offset.radius, minDistance)
+    offset.phi = Math.min(offset.phi, maxPolarAngle)
+    inspection.position.setFromSpherical(offset).add(inspectionCenter)
+    poses.current = { display, inspection, minDistance, maxPolarAngle }
+    camera.far = Math.max(display.position.distanceTo(center), offset.radius) * 24
     camera.updateProjectionMatrix()
   }, [aspect, dimensions, displayAzimuthDegrees, fieldOfViewDegrees, get, inspectionAzimuthDegrees, inspectionModel, model])
 
   useLayoutEffect(() => {
     const { camera, gl } = get()
     if (!poses.current) return
-    const { display, inspection } = poses.current
+    const { display, inspection, minDistance, maxPolarAngle } = poses.current
     const destination = mode === 'display' || mode === 'exiting' ? display : inspection
     transition.current = null
 
@@ -112,15 +124,28 @@ export default function InspectionCamera({
     const canvas = gl.domElement
     const orbit = new OrbitControls(camera, canvas)
     orbit.target.copy(target.current)
-    orbit.minDistance = dimensions.length() * 0.59
-    orbit.maxDistance = display.position.distanceTo(display.target) * 1.85
+    orbit.minDistance = minDistance
+    orbit.maxDistance = Math.max(display.position.distanceTo(display.target) * 1.85,
+      inspection.position.distanceTo(inspection.target) * 1.25)
+    orbit.minAzimuthAngle = -Infinity
+    orbit.maxAzimuthAngle = Infinity
     orbit.minPolarAngle = Math.PI * 0.10
-    orbit.maxPolarAngle = Math.PI * 0.495
+    orbit.maxPolarAngle = maxPolarAngle
     orbit.enablePan = false
     orbit.enableDamping = !reducedMotion
     orbit.dampingFactor = 0.095
     orbit.autoRotateSpeed = 0.85
-    const requestFrame = () => invalidate()
+    const lastPosition = camera.position.clone()
+    const lastRotation = camera.quaternion.clone()
+    const positionEpsilon = (minDistance * 1e-6) ** 2
+    const requestFrame = () => {
+      // At the zoom limit, rounding in OrbitControls can emit a change every update.
+      if (camera.position.distanceToSquared(lastPosition) <= positionEpsilon &&
+        1 - Math.abs(camera.quaternion.dot(lastRotation)) <= 1e-12) return
+      lastPosition.copy(camera.position)
+      lastRotation.copy(camera.quaternion)
+      invalidate()
+    }
     function inspectWithKeyboard(event: KeyboardEvent) {
       if (event.altKey || event.ctrlKey || event.metaKey) return
       const actions: Record<string, () => void> = {

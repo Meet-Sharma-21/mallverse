@@ -7,6 +7,7 @@
   text-transform: uppercase;
   letter-spacing: 0.16em;
 }
+.product-return { margin-top: 0.9rem; }
 .product h1 {
   margin: 0;
   font: 400 clamp(2.1rem, 4.4vw, 4.25rem)/1.08 Georgia, serif;
@@ -102,4 +103,9 @@
   .product-info .product-label,
   .product-stage,
   .product-stage::after { transition: none; }
+}
+
+@keyframes inspection-reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .product-stage[data-reveal="true"] canvas { animation: inspection-reveal 180ms ease-out both; }
 }

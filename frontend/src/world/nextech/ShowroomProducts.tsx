@@ -21,7 +21,7 @@ export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onS
     const { scene, invalidate, gl } = get()
     const picker = createProductPicker(scene.getObjectByName('NexTech'))
     const stage = gl.domElement.closest<HTMLElement>('.zone-stage')
-    const canPick = () => stage?.dataset.cameraMode !== 'approaching' && stage?.dataset.cameraMode !== 'returning'
+    const canPick = () => stage?.dataset.selectionLocked !== 'true'
     const unbindPointer = bindShowroomPointer(gl.domElement, () => get().camera, picker.pick, onHover, onSelect, canPick)
     const controller = new AbortController()
     const group = new Group()

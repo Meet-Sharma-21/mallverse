@@ -6,10 +6,11 @@ import { buildShowroom } from './architecture'
 import { viewpoints, type Viewpoint } from './layout'
 import { loadSurfaceImages, type SurfaceImages } from './surfaceMaps'
 import { productCatalogue } from '../../products/catalog'
+import ProductViewer from '../../products/ProductViewer'
 import type { ProductDefinition } from '../../products/types'
 import type { ProductSelection } from './productSelection'
 import { ShowroomProducts } from './ShowroomProducts'
-import { ShowroomCamera, type ShowroomCameraMode } from './ShowroomCamera'
+import { ShowroomCamera, type ShowroomCameraMode, type ShowroomOverview } from './ShowroomCamera'
 import './showroom.css'
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -53,28 +54,40 @@ export function NexTechZone({ images }: { images: SurfaceImages }) {
   return null
 }
 
+type Inspection = {
+  product: ProductDefinition
+  selection: ProductSelection
+  overview: ShowroomOverview
+  collection: readonly ProductDefinition[]
+}
+
+const handoffDuration = 160
+
 export default function NexTechShowroom({ products }: { products: readonly ProductDefinition[] }) {
+  const [inspection, setInspection] = useState<Inspection | null>(null)
+  const [handoff, setHandoff] = useState<Inspection | null>(null)
+  const pendingSelection = useRef<ProductSelection | null>(null)
+  const [restoredOverview, setRestoredOverview] = useState<ShowroomOverview | null>(null)
+  const [selectedLocation, setSelectedLocation] = useState<string | null>(null)
   const [mode, setMode] = useState<ShowroomCameraMode>('overview')
   const [readyCollection, setReadyCollection] = useState<readonly ProductDefinition[] | null>(null)
   const productsReady = readyCollection === products
   const reducedMotion = useSyncExternalStore(subscribeMotion, () => motionPreference.matches)
-  const cameraBusy = mode !== 'overview'
   const [productStatus, setProductStatus] = useState('')
   const [available, setAvailable] = useState<ProductSelection[]>([])
-  const [selected, setSelected] = useState<ProductSelection | null>(null)
+  const selected = available.find(item => item.displayLocationId === selectedLocation) ?? null
   const [hovered, setHovered] = useState<ProductSelection | null>(null)
   const [requested, setRequested] = useState<ProductSelection | null>(null)
   const [cameraStatus, setCameraStatus] = useState('')
   const closeUp = productsReady && requested && available.includes(requested) ? requested : null
+  const fading = handoff?.collection === products ? handoff : null
+  const cameraBusy = mode !== 'overview' || !!requested
   const stageMode = mode === 'overview' && closeUp ? 'approaching' : mode
-  const inTransit = stageMode === 'approaching' || stageMode === 'returning'
-  const closeUpName = productCatalogue.find(product => product.id === closeUp?.productId)?.name
-  const backButton = useRef<HTMLButtonElement>(null)
-  const viewButton = useRef<HTMLButtonElement>(null)
+  const canSelect = !cameraBusy && !fading
+  const closeUpName = productCatalogue.find(product => product.id === requested?.productId)?.name
+  const cancelButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const productMenu = useRef<HTMLElement>(null)
-  const dismissButton = useRef<HTMLButtonElement>(null)
-  const selectedName = productCatalogue.find(product => product.id === selected?.productId)?.name
   const hoveredName = productCatalogue.find(product => product.id === hovered?.productId)?.name
   const [view, setView] = useState<Viewpoint>('aisle')
   const [revision, setRevision] = useState(0)
@@ -87,55 +100,98 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
     return () => { active = false }
   }, [])
   const onSelect = useCallback((product: ProductSelection | null) => {
-    setSelected(product)
+    if (product && pendingSelection.current) return
+    pendingSelection.current = product
+    setSelectedLocation(product?.displayLocationId ?? null)
     setCameraStatus('')
-    if (!product) setRequested(null)
+    setHovered(null)
+    setRequested(product)
+    setHandoff(null)
   }, [])
   const onUnavailable = useCallback((message: string, retain?: ProductSelection) => {
     restoreFocus.current = !retain
+    pendingSelection.current = retain ?? null
     setRequested(retain ?? null)
     setCameraStatus(message)
   }, [])
-  const back = useCallback(() => {
+  const cancel = useCallback(() => {
     restoreFocus.current = true
+    pendingSelection.current = null
     setRequested(null)
+    setHandoff(null)
     setHovered(null)
   }, [])
 
-  useLayoutEffect(() => {
-    if (closeUp && (mode === 'approaching' || (mode === 'close-up' && document.activeElement === document.body))) {
-      backButton.current?.focus({ preventScroll: true })
-    }
-    else if (mode === 'overview' && !closeUp && restoreFocus.current) {
-      viewButton.current?.focus({ preventScroll: true })
-      restoreFocus.current = false
-    }
-  }, [closeUp, mode])
+  const onArrival = useCallback((selection: ProductSelection, overview: ShowroomOverview) => {
+    if (pendingSelection.current !== selection) return
+    const source = selection.collection === 'premium' ? products : productCatalogue
+    const product = source.find(item => item.id === selection.productId)
+    if (product) setHandoff({ product, selection, overview, collection: products })
+  }, [products])
 
   useEffect(() => {
-    if (!selected && !cameraBusy) return
+    if (!fading) return
+    const timer = window.setTimeout(() => {
+      if (pendingSelection.current !== fading.selection) return
+      pendingSelection.current = null
+      setRequested(null)
+      setHandoff(null)
+      setMode('overview')
+      setInspection(fading)
+    }, reducedMotion ? 0 : handoffDuration)
+    return () => window.clearTimeout(timer)
+  }, [fading, reducedMotion])
+
+  const returnToShowroom = useCallback(() => {
+    if (!inspection) return
+    restoreFocus.current = true
+    setRestoredOverview(inspection.overview)
+    setSelectedLocation(inspection.selection.displayLocationId)
+    setInspection(null)
+  }, [inspection])
+
+  // A collection change invalidates the displayed variant. Return to the saved
+  // overview and resolve the same display location when the new collection loads.
+  if (inspection && inspection.collection !== products) {
+    setRestoredOverview(inspection.overview)
+    setSelectedLocation(inspection.selection.displayLocationId)
+    setInspection(null)
+  }
+
+  useLayoutEffect(() => {
+    if (requested) cancelButton.current?.focus({ preventScroll: true })
+    else if (!inspection && productsReady && mode === 'overview' && restoreFocus.current) {
+      productMenu.current?.focus()
+      restoreFocus.current = false
+    }
+  }, [inspection, mode, productsReady, requested])
+
+  useEffect(() => {
+    if (inspection || (!selected && !cameraBusy)) return
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault()
       if (mode === 'returning') return
-      if (closeUp) { back(); return }
-      if (document.activeElement === dismissButton.current) productMenu.current?.focus()
-      setSelected(null)
+      if (requested) cancel()
+      else setSelectedLocation(null)
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [back, cameraBusy, closeUp, mode, selected])
+  }, [cameraBusy, cancel, inspection, mode, requested, selected])
 
   function reset() {
+    setRestoredOverview(null)
     setHovered(null)
     setView('aisle')
     setRevision(value => value + 1)
   }
+  if (inspection) return <ProductViewer product={inspection.product} onReturnToShowroom={returnToShowroom} />
+
   return (
     <section className="zone-view" aria-labelledby="zone-title">
       <h1 id="zone-title">NexTech Showroom</h1>
       <ZoneBoundary>
-        <div className="zone-stage" data-camera-mode={stageMode} data-product-hovered={!inTransit && !!hoveredName}>
+        <div className="zone-stage" data-camera-mode={stageMode} data-selection-locked={!canSelect} data-product-hovered={canSelect && !!hoveredName}>
           {images ? <Canvas frameloop="demand" dpr={[1, 1.5]} shadows="percentage"
             camera={{ fov: 64, near: 0.08, far: 60 }}
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
@@ -144,9 +200,10 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
             <ShowroomProducts products={products} onReady={setReadyCollection} onStatus={setProductStatus}
               onAvailable={setAvailable} onHover={setHovered} onSelect={onSelect} />
             <ShowroomCamera view={view} revision={revision} closeUp={closeUp} collection={products}
-              reducedMotion={reducedMotion} onMode={setMode} onUnavailable={onUnavailable} />
+              reducedMotion={reducedMotion} restoredOverview={restoredOverview} onMode={setMode} onArrival={onArrival} onUnavailable={onUnavailable} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
-          {!inTransit && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
+          {canSelect && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
+          {fading && <div className="zone-inspection-fade" aria-hidden="true" />}
         </div>
         {productStatus && <p role="status">{productStatus}</p>}
         {images && (!images.marble || !images.metal) && <p role="status">
@@ -155,10 +212,11 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
           ].filter(Boolean).join(' and ')}. Reopen the showroom to retry.
         </p>}
         <div className="zone-controls">
-          <p>Click or tap a product · Drag to orbit · Scroll or pinch to zoom</p>
+          <p>Click or tap to inspect · Drag to orbit · Scroll or pinch to zoom</p>
           <label>Viewpoint
             <select disabled={cameraBusy || !!closeUp} value={view} onChange={event => {
               setHovered(null)
+              setRestoredOverview(null)
               setView(event.target.value as Viewpoint)
             }}>
               {(Object.keys(viewpoints) as Viewpoint[]).map(key =>
@@ -172,33 +230,18 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
             <summary ref={productMenu}>Choose a product</summary>
             <div>
               {available.map(item => (
-                <button key={item.displayLocationId} type="button" disabled={inTransit} aria-pressed={selected === item}
+                <button key={item.displayLocationId} type="button" disabled={!canSelect} aria-pressed={selected === item}
                   onClick={() => onSelect(item)}>
                   {productCatalogue.find(product => product.id === item.productId)?.name}
                 </button>
               ))}
             </div>
           </details>}
-          {(closeUpName || mode === 'returning') && <div className="zone-selection-panel">
+          {(requested || mode === 'returning') && <div className="zone-selection-panel">
             <span role="status">{mode === 'returning' ? 'Returning to showroom…'
-              : mode === 'approaching' ? `Approaching ${closeUpName}…` : `Viewing ${closeUpName}`}</span>
-            <button ref={backButton} type="button" aria-disabled={mode === 'returning'} onClick={() => {
-              if (mode !== 'returning') back()
-            }}>Back to showroom</button>
+              : fading || !productsReady ? `Opening ${closeUpName}…` : `Approaching ${closeUpName}…`}</span>
+            {requested && <button ref={cancelButton} type="button" onClick={cancel}>Cancel</button>}
           </div>}
-          <div className="zone-selection-panel" hidden={!selectedName || cameraBusy || !!closeUp}>
-            <span role="status">{selectedName}</span>
-            <button ref={viewButton} type="button" disabled={!productsReady} onClick={() => {
-              if (requested || cameraBusy) return
-              setCameraStatus('')
-              setHovered(null)
-              setRequested(selected)
-            }}>View product</button>
-            <button ref={dismissButton} type="button" onClick={() => {
-              productMenu.current?.focus()
-              onSelect(null)
-            }}>Dismiss</button>
-          </div>
         </div>
         {cameraStatus && <p role="status">{cameraStatus}</p>}
       </ZoneBoundary>

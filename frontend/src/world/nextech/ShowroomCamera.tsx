@@ -11,12 +11,14 @@ import type { ProductSelection } from './productSelection'
 export type ShowroomCameraMode = 'overview' | 'approaching' | 'close-up' | 'returning'
 type Pose = ProductCameraPose & { rotation: Quaternion }
 type Fit = NonNullable<ReturnType<typeof fitProductCamera>>
+type OrbitSettings = Pick<OrbitControls, 'enabled' | 'enablePan' | 'rotateSpeed' |
+  'minDistance' | 'maxDistance' | 'minPolarAngle' | 'maxPolarAngle' | 'minAzimuthAngle' | 'maxAzimuthAngle'>
+export type ShowroomOverview = Readonly<{ pose: Pose; controls: OrbitSettings }>
+
 type Session = {
   camera: PerspectiveCamera
   controls: OrbitControls
-  overview: Pose
-  overviewControls: Pick<OrbitControls, 'enabled' | 'minDistance' | 'maxDistance' |
-    'minPolarAngle' | 'maxPolarAngle' | 'minAzimuthAngle' | 'maxAzimuthAngle'>
+  overview: ShowroomOverview
   selection: ProductSelection
   collection: readonly ProductDefinition[]
   fit: Fit
@@ -39,6 +41,16 @@ function snapshot(camera: PerspectiveCamera, controls: OrbitControls): Pose {
     target: controls.target.clone(), fov: camera.fov, near: camera.near }
 }
 
+function saveOverview(camera: PerspectiveCamera, controls: OrbitControls): ShowroomOverview {
+  const { enabled, enablePan, rotateSpeed, minDistance, maxDistance, minPolarAngle, maxPolarAngle,
+    minAzimuthAngle, maxAzimuthAngle } = controls
+  return {
+    pose: snapshot(camera, controls),
+    controls: { enabled, enablePan, rotateSpeed, minDistance, maxDistance, minPolarAngle, maxPolarAngle,
+      minAzimuthAngle, maxAzimuthAngle },
+  }
+}
+
 function applyPose(camera: PerspectiveCamera, controls: OrbitControls, pose: Pose) {
   controls.target.copy(pose.target)
   camera.position.copy(pose.position)
@@ -50,14 +62,18 @@ function applyPose(camera: PerspectiveCamera, controls: OrbitControls, pose: Pos
 }
 
 function restoreOverview(active: Session) {
-  const { camera, controls, overview, overviewControls } = active
+  const { camera, controls, overview } = active
   active.releaseOrbit?.()
   active.releaseOrbit = undefined
-  Object.assign(controls, overviewControls)
-  applyPose(camera, controls, overview)
+  restoreCamera(camera, controls, overview)
+}
+
+function restoreCamera(camera: PerspectiveCamera, controls: OrbitControls, overview: ShowroomOverview) {
+  Object.assign(controls, overview.controls)
+  applyPose(camera, controls, overview.pose)
   controls.update()
   // OrbitControls re-derives the quaternion, so reapply the exact saved values.
-  applyPose(camera, controls, overview)
+  applyPose(camera, controls, overview.pose)
 }
 
 function enableCloseOrbit(active: Session) {
@@ -111,13 +127,15 @@ function advanceFlight(active: Session, flight: NonNullable<Session['flight']>, 
   return progress === 1
 }
 
-export function ShowroomCamera({ view, revision, closeUp, collection, reducedMotion, onMode, onUnavailable }: {
+export function ShowroomCamera({ view, revision, closeUp, collection, reducedMotion, restoredOverview, onMode, onArrival, onUnavailable }: {
   view: Viewpoint
   revision: number
   closeUp: ProductSelection | null
   collection: readonly ProductDefinition[]
   reducedMotion: boolean
+  restoredOverview: ShowroomOverview | null
   onMode: (mode: ShowroomCameraMode) => void
+  onArrival: (selection: ProductSelection, overview: ShowroomOverview) => void
   onUnavailable: (message: string, retain?: ProductSelection) => void
 }) {
   const get = useThree(state => state.get)
@@ -143,7 +161,8 @@ export function ShowroomCamera({ view, revision, closeUp, collection, reducedMot
     controls.rotateSpeed = 0.5
     const requestFrame = () => invalidate()
     controls.addEventListener('change', requestFrame)
-    controls.update()
+    if (restoredOverview && camera instanceof PerspectiveCamera) restoreCamera(camera, controls, restoredOverview)
+    else controls.update()
     invalidate()
     return () => {
       const active = session.current
@@ -153,7 +172,7 @@ export function ShowroomCamera({ view, revision, closeUp, collection, reducedMot
       controls.removeEventListener('change', requestFrame)
       controls.dispose()
     }
-  }, [get, view, revision])
+  }, [get, restoredOverview, view, revision])
 
   useLayoutEffect(() => {
     const { camera, scene, invalidate } = get()
@@ -183,7 +202,7 @@ export function ShowroomCamera({ view, revision, closeUp, collection, reducedMot
     if (!closeUp) {
       if (!active || active.flight?.direction === 'returning') return
       const from = camera.position.clone()
-      const { overview, fit } = active
+      const { fit, overview: { pose: overview } } = active
       let route = travelledPath(active, from).reverse()
       // A direct return is often shorter after orbiting. Keep the travelled path for detours.
       if (fit.travelClear(from, overview.position)) route = [from, overview.position]
@@ -210,19 +229,17 @@ export function ShowroomCamera({ view, revision, closeUp, collection, reducedMot
         return route !== null
       })
     if (!fit || !route) {
-      onUnavailable('No clear camera route to this product from the current view.')
+      if (display && architecture && products) onArrival(closeUp, active?.overview ?? saveOverview(camera, controls))
+      else onUnavailable('This display is no longer available.')
       return
     }
 
     // Append a resize adjustment to the part of the original route already travelled.
     const prefix = active ? travelledPath(active, from).slice(0, -1) : []
-    const { enabled, minDistance, maxDistance, minPolarAngle, maxPolarAngle, minAzimuthAngle, maxAzimuthAngle } = controls
     const travel = cameraTravel(route)
     const next: Session = {
       camera, controls, selection: closeUp, collection, fit, aspect,
-      overview: active?.overview ?? snapshot(camera, controls),
-      overviewControls: active?.overviewControls ??
-        { enabled, minDistance, maxDistance, minPolarAngle, maxPolarAngle, minAzimuthAngle, maxAzimuthAngle },
+      overview: active?.overview ?? saveOverview(camera, controls),
       entryPath: prefix.concat(travel.points),
       releaseOrbit: active?.releaseOrbit,
     }
@@ -232,7 +249,7 @@ export function ShowroomCamera({ view, revision, closeUp, collection, reducedMot
     aiming.position.copy(pose.position)
     aiming.lookAt(pose.target)
     begin(next, { ...pose, rotation: aiming.quaternion }, travel.points, 'approaching', prefix.length)
-  }, [aspect, closeUp, collection, get, onMode, onUnavailable])
+  }, [aspect, closeUp, collection, get, onArrival, onMode, onUnavailable])
 
   useFrame(({ invalidate }) => {
     const active = session.current
@@ -252,6 +269,7 @@ export function ShowroomCamera({ view, revision, closeUp, collection, reducedMot
       applyPose(camera, controls, flight.to)
       enableCloseOrbit(active)
       onMode('close-up')
+      onArrival(active.selection, active.overview)
     }
   })
   return null
