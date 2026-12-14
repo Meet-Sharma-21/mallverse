@@ -7,6 +7,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
   onHover: (product: ProductSelection | null) => void,
   onSelect: (product: ProductSelection) => void,
   canPick: () => boolean,
+  walkingView: () => boolean,
 ) {
   const ray = new Raycaster()
   const ndc = new Vector2()
@@ -66,7 +67,8 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
   function up(event: PointerEvent) {
     const camera = getCamera()
     if (gesture?.id === event.pointerId && event.button === 0 && !moved(event) &&
-      camera.position.distanceToSquared(startPosition) < 1e-12 && camera.quaternion.angleTo(startRotation) < 1e-6) {
+      (walkingView() || camera.position.distanceToSquared(startPosition) < 1e-12) &&
+      camera.quaternion.angleTo(startRotation) < 1e-6) {
       const product = hit(event.clientX, event.clientY)
       if (product === gesture.product) onSelect(product)
     }

@@ -61,7 +61,7 @@ function saveView(camera: PerspectiveCamera, controls: OrbitControls, perspectiv
     minAzimuthAngle, maxAzimuthAngle } = controls
   return {
     pose: snapshot(camera, controls),
-    perspective, player, look, layers: camera.layers.mask, far: camera.far, zoom: camera.zoom,
+    perspective, player: { position: [...player.position], yaw: player.yaw }, look: { ...look }, layers: camera.layers.mask, far: camera.far, zoom: camera.zoom,
     controls: { enabled, enablePan, rotateSpeed, minDistance, maxDistance, minPolarAngle, maxPolarAngle,
       minAzimuthAngle, maxAzimuthAngle },
   }

@@ -16,7 +16,7 @@ function insideFormControl(event: Event) {
 }
 
 /** Starts disabled. The owner enables input while it controls the player. */
-export function createPlayerInput(host: Window = window) {
+export function createPlayerInput(host: Window = window, onChange?: () => void, onClear?: () => void) {
   const document = host.document
   const controller = new AbortController()
   const { signal } = controller
@@ -25,6 +25,7 @@ export function createPlayerInput(host: Window = window) {
 
   function clear() {
     held.clear()
+    onClear?.()
   }
 
   function keyDown(event: KeyboardEvent) {
@@ -38,11 +39,16 @@ export function createPlayerInput(host: Window = window) {
     if (!directional && !sprintKeys.has(event.code)) return
     if (directional) event.preventDefault()
     // A repeat can come from a key that was held before input was cleared.
-    if (!event.repeat) held.add(event.code)
+    if (!event.repeat && !held.has(event.code)) {
+      held.add(event.code)
+      onChange?.()
+    }
   }
 
   host.addEventListener('keydown', keyDown, { signal })
-  host.addEventListener('keyup', event => held.delete(event.code), { signal, capture: true })
+  host.addEventListener('keyup', event => {
+    if (held.delete(event.code)) onChange?.()
+  }, { signal, capture: true })
   host.addEventListener('blur', clear, { signal })
   document.addEventListener('visibilitychange', clear, { signal })
   document.addEventListener('focusin', event => {

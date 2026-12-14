@@ -8,6 +8,9 @@ import { architectureBounds, type ProductCameraPose } from './productCamera'
 const nearPlaneTangent = Math.tan(MathUtils.degToRad(thirdPersonFov / 2))
 
 function createObstacles(scene: Scene) {
+  // Both groups are scene roots. Walking shouldn't traverse the rig and the architecture each frame.
+  const isRoom = (child: Object3D) => child.name === 'NexTech'
+  const isDisplays = (child: Object3D) => child.name === 'NexTech products'
   let previousRoom: Object3D | undefined
   let previousDisplays: Object3D | undefined
   let displayCount = -1
@@ -18,8 +21,8 @@ function createObstacles(scene: Scene) {
   const padded = new Box3()
   return {
     refresh() {
-      const room = scene.getObjectByName('NexTech')
-      const displays = scene.getObjectByName('NexTech products')
+      const room = scene.children.find(isRoom)
+      const displays = scene.children.find(isDisplays)
       const count = displays?.children.length ?? 0
       const roomChanged = room !== previousRoom
       const displaysChanged = displays !== previousDisplays || count !== displayCount
@@ -62,6 +65,7 @@ export function createShowroomPlayerView(camera: PerspectiveCamera, target: Vect
   const view = createPlayerView()
   const obstacles = perspective === 'third-person' ? createObstacles(scene) : null
   let lastLook = restored ? look.read() : undefined
+  let lastX = transform.position[0], lastZ = transform.position[2]
   let lastAspect = camera.aspect
   let distance = restored?.position.distanceTo(restored.target)
   let limit = distance ?? 0
@@ -72,7 +76,10 @@ export function createShowroomPlayerView(camera: PerspectiveCamera, target: Vect
 
   return (delta: number, reducedMotion: boolean) => {
     const settings = look.read()
-    const moved = settings !== lastLook
+    const [x, , z] = transform.position
+    const moved = settings !== lastLook || x !== lastX || z !== lastZ
+    lastX = x
+    lastZ = z
     const resized = camera.aspect !== lastAspect
     const obstaclesChanged = obstacles?.refresh()
     const changed = moved || resized || obstaclesChanged

@@ -22,7 +22,8 @@ export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onS
     const picker = createProductPicker(scene.getObjectByName('NexTech'))
     const stage = gl.domElement.closest<HTMLElement>('.zone-stage')
     const canPick = () => stage?.dataset.selectionLocked !== 'true'
-    const unbindPointer = bindShowroomPointer(gl.domElement, () => get().camera, picker.pick, onHover, onSelect, canPick)
+    const unbindPointer = bindShowroomPointer(gl.domElement, () => get().camera, picker.pick, onHover, onSelect, canPick,
+      () => stage?.dataset.perspective !== 'overview')
     const controller = new AbortController()
     const group = new Group()
     group.name = 'NexTech products'

@@ -117,12 +117,13 @@ export function createCharacterAnimation(model: Group, clips: readonly Animation
       elapsed = 0
     },
 
-    update(delta: number) {
+    update(delta: number, playbackRate = 1) {
       elapsed = Math.min(fadeDuration, elapsed + delta)
       const mix = MathUtils.smoothstep(elapsed, 0, fadeDuration)
       movingStates.forEach((key, index) => {
         const action = actions[key]
         if (!action?.isScheduled()) return
+        action.setEffectiveTimeScale(playbackRate)
         action.setEffectiveWeight(MathUtils.lerp(initialWeights[index], Number(state === key), mix))
       })
       mixer.update(delta)

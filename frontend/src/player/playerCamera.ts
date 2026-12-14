@@ -50,6 +50,7 @@ export function createPlayerView() {
   const eye = new Vector3()
   const forward = new Vector3()
   const back = new Vector3()
+  const prepared = { pivot: eye, back }
 
   return {
     prepare(transform: PlayerTransform, perspective: PlayerPerspective, look: PlayerLook) {
@@ -59,12 +60,16 @@ export function createPlayerView() {
       eye.set(...transform.position)
       eye.y += perspective === 'first-person' ? eyeHeight : orbitHeight
       back.copy(forward).negate()
-      return { pivot: eye, back }
+      return prepared
     },
     apply(camera: PerspectiveCamera, target: Vector3, perspective: PlayerPerspective, distance: number) {
       const firstPerson = perspective === 'first-person'
-      camera.fov = firstPerson ? 68 : thirdPersonFov
-      camera.near = playerCameraNear
+      const fov = firstPerson ? 68 : thirdPersonFov
+      if (camera.fov !== fov || camera.near !== playerCameraNear) {
+        camera.fov = fov
+        camera.near = playerCameraNear
+        camera.updateProjectionMatrix()
+      }
       if (firstPerson) {
         camera.position.copy(eye)
         target.copy(eye).add(forward)
@@ -73,7 +78,6 @@ export function createPlayerView() {
         target.copy(eye)
       }
       camera.lookAt(target)
-      camera.updateProjectionMatrix()
       camera.updateMatrixWorld(true)
     },
   }
