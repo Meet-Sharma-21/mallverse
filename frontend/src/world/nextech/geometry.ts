@@ -1,9 +1,11 @@
 import { BoxGeometry, BufferGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, Object3D, PlaneGeometry, Shape, type Texture } from 'three'
 import { applyFloorLighting, type Footprint } from './staticLighting'
 import { createPalette } from './materials'
+import type { PlayerSolidKind, PlayerSolidPart } from './playerBoundaries'
 import type { SurfaceImages } from './surfaceMaps'
 
 type Finish = keyof ReturnType<typeof createPalette>
+type Surface = Finish | readonly [finish: Finish, playerSolid: PlayerSolidKind]
 
 // A slab with rounded plan corners and a small bevel on its upper and lower edges.
 function slabGeometry(w: number, h: number, d: number, r: number) {
@@ -29,9 +31,11 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
   const unit = new BoxGeometry()
   geometries.set('box', unit)
   const batches = new Map<string, { geometry: BufferGeometry; finish: Finish; matrices: Matrix4[] }>()
+  const playerSolids: PlayerSolidPart[] = []
   const transform = new Object3D()
-  function part(geometry: BufferGeometry, finish: Finish, x: number, y: number, z: number,
+  function part(geometry: BufferGeometry, surface: Surface, x: number, y: number, z: number,
     w = 1, h = 1, d = 1, yaw = 0, pitch = 0) {
+    const finish = typeof surface === 'string' ? surface : surface[0]
     const key = geometry.uuid + finish
     let batch = batches.get(key)
     if (!batch) {
@@ -42,12 +46,14 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
     transform.scale.set(w, h, d)
     transform.rotation.set(pitch, yaw, 0, 'YXZ')
     transform.updateMatrix()
-    batch.matrices.push(transform.matrix.clone())
+    const matrix = transform.matrix.clone()
+    batch.matrices.push(matrix)
+    if (typeof surface !== 'string') playerSolids.push({ kind: surface[1], geometry, matrix })
   }
-  function box(f: Finish, x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0, pitch = 0) {
+  function box(f: Surface, x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0, pitch = 0) {
     part(unit, f, x, y, z, w, h, d, yaw, pitch)
   }
-  function slab(f: Finish, x: number, y: number, z: number, w: number, h: number, d: number, r: number, yaw = 0) {
+  function slab(f: Surface, x: number, y: number, z: number, w: number, h: number, d: number, r: number, yaw = 0) {
     const key = [w, h, d, r].join(',')
     let geometry = geometries.get(key)
     if (!geometry) {
@@ -94,5 +100,5 @@ export function showroomGeometry(images: SurfaceImages, anisotropy: number) {
     }
     for (const texture of textures) texture.dispose()
   }
-  return { zone, box, slab, brand, assemble, dispose }
+  return { zone, box, slab, brand, assemble, dispose, playerSolids }
 }
