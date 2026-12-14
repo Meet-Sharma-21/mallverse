@@ -10,10 +10,11 @@ import ProductViewer from '../../products/ProductViewer'
 import type { ProductDefinition } from '../../products/types'
 import type { ProductSelection } from './productSelection'
 import { ShowroomProducts } from './ShowroomProducts'
-import { ShowroomCamera, type ShowroomCameraMode, type ShowroomOverview } from './ShowroomCamera'
-import { PlayerCharacter, type CharacterSpawn } from '../../player/PlayerCharacter'
+import { ShowroomCamera, type ShowroomCameraMode, type ShowroomViewSnapshot } from './ShowroomCamera'
+import { PlayerCharacter } from '../../player/PlayerCharacter'
 import { nexTechCharacterUrl, useCharacterAsset } from '../../player/characterAsset'
 import type { LocomotionState } from '../../player/characterAnimation'
+import { createPlayerLook, perspectives, type PlayerTransform, type ShowroomPerspective } from '../../player/playerCamera'
 import './showroom.css'
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -60,21 +61,29 @@ export function NexTechZone({ images }: { images: SurfaceImages }) {
 type Inspection = {
   product: ProductDefinition
   selection: ProductSelection
-  overview: ShowroomOverview
+  origin: ShowroomViewSnapshot
   collection: readonly ProductDefinition[]
 }
 
 const handoffDuration = 160
 // Beside the centre aisle, in the gap between the front and rear display islands.
-const characterSpawn: CharacterSpawn = { position: [-1.25, 0, 0.4], yaw: 0.35 }
+const characterSpawn: PlayerTransform = { position: [-1.25, 0, 0.4], yaw: 0.35 }
+const perspectiveLabels = {
+  'first-person': 'First Person (FPP)',
+  'third-person': 'Third Person (TPP)',
+  overview: 'Showroom Overview',
+} as const
 
 export default function NexTechShowroom({ products }: { products: readonly ProductDefinition[] }) {
   const character = useCharacterAsset(nexTechCharacterUrl)
+  const [player, setPlayer] = useState(characterSpawn)
+  const [look] = useState(() => createPlayerLook(characterSpawn.yaw))
+  const [perspective, setPerspective] = useState<ShowroomPerspective>('third-person')
   const [locomotion, setLocomotion] = useState<LocomotionState>('stationary')
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [handoff, setHandoff] = useState<Inspection | null>(null)
   const pendingSelection = useRef<ProductSelection | null>(null)
-  const [restoredOverview, setRestoredOverview] = useState<ShowroomOverview | null>(null)
+  const [restoredView, setRestoredView] = useState<ShowroomViewSnapshot | null>(null)
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null)
   const [mode, setMode] = useState<ShowroomCameraMode>('overview')
   const [readyCollection, setReadyCollection] = useState<readonly ProductDefinition[] | null>(null)
@@ -129,11 +138,11 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
     setHovered(null)
   }, [])
 
-  const onArrival = useCallback((selection: ProductSelection, overview: ShowroomOverview) => {
+  const onArrival = useCallback((selection: ProductSelection, origin: ShowroomViewSnapshot) => {
     if (pendingSelection.current !== selection) return
     const source = selection.collection === 'premium' ? products : productCatalogue
     const product = source.find(item => item.id === selection.productId)
-    if (product) setHandoff({ product, selection, overview, collection: products })
+    if (product) setHandoff({ product, selection, origin, collection: products })
   }, [products])
 
   useEffect(() => {
@@ -152,7 +161,9 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
   const returnToShowroom = useCallback(() => {
     if (!inspection) return
     restoreFocus.current = true
-    setRestoredOverview(inspection.overview)
+    setRestoredView(inspection.origin)
+    setPerspective(inspection.origin.perspective)
+    setPlayer(inspection.origin.player)
     setSelectedLocation(inspection.selection.displayLocationId)
     setInspection(null)
   }, [inspection])
@@ -160,7 +171,9 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
   // A collection change invalidates the displayed variant. Return to the saved
   // overview and resolve the same display location when the new collection loads.
   if (inspection && inspection.collection !== products) {
-    setRestoredOverview(inspection.overview)
+    setRestoredView(inspection.origin)
+    setPerspective(inspection.origin.perspective)
+    setPlayer(inspection.origin.player)
     setSelectedLocation(inspection.selection.displayLocationId)
     setInspection(null)
   }
@@ -186,10 +199,31 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
     return () => window.removeEventListener('keydown', escape)
   }, [cameraBusy, cancel, inspection, mode, requested, selected])
 
-  function reset() {
-    setRestoredOverview(null)
+  const changePerspective = useCallback((next: ShowroomPerspective) => {
+    setPerspective(next)
+    setRestoredView(null)
     setHovered(null)
-    setView('aisle')
+  }, [])
+
+  useEffect(() => {
+    if (inspection || cameraBusy) return
+    function cyclePerspective(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey ||
+        event.ctrlKey || event.altKey || event.key.toLowerCase() !== 'v') return
+      const target = event.target
+      if (target instanceof Element && target.closest('input, select, textarea, button, [contenteditable]:not([contenteditable="false"])')) return
+      event.preventDefault()
+      changePerspective(perspectives[(perspectives.indexOf(perspective) + 1) % perspectives.length])
+    }
+    window.addEventListener('keydown', cyclePerspective)
+    return () => window.removeEventListener('keydown', cyclePerspective)
+  }, [cameraBusy, changePerspective, inspection, perspective])
+
+  function reset() {
+    setRestoredView(null)
+    setHovered(null)
+    if (perspective === 'overview') setView('aisle')
+    else look.reset(player.yaw)
     setRevision(value => value + 1)
   }
   if (inspection) return <ProductViewer product={inspection.product} onReturnToShowroom={returnToShowroom} />
@@ -198,17 +232,19 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
     <section className="zone-view" aria-labelledby="zone-title">
       <h1 id="zone-title">NexTech Showroom</h1>
       <ZoneBoundary>
-        <div className="zone-stage" data-camera-mode={stageMode} data-selection-locked={!canSelect} data-product-hovered={canSelect && !!hoveredName}>
+        <div className="zone-stage" data-camera-mode={stageMode} data-perspective={perspective}
+          data-selection-locked={!canSelect} data-product-hovered={canSelect && !!hoveredName}>
           {images ? <Canvas frameloop="demand" dpr={[1, 1.5]} shadows="percentage"
             camera={{ fov: 64, near: 0.08, far: 60 }}
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
             fallback={<ShowroomFallback />}>
             <NexTechZone images={images} />
-            {character?.asset && <PlayerCharacter asset={character.asset} spawn={characterSpawn} locomotion={locomotion} />}
+            {character?.asset && <PlayerCharacter asset={character.asset} spawn={player} locomotion={locomotion} />}
             <ShowroomProducts products={products} onReady={setReadyCollection} onStatus={setProductStatus}
               onAvailable={setAvailable} onHover={setHovered} onSelect={onSelect} />
             <ShowroomCamera view={view} revision={revision} closeUp={closeUp} collection={products}
-              reducedMotion={reducedMotion} restoredOverview={restoredOverview} onMode={setMode} onArrival={onArrival} onUnavailable={onUnavailable} />
+              perspective={perspective} player={player} look={look} reducedMotion={reducedMotion}
+              restoredView={restoredView} onMode={setMode} onArrival={onArrival} onUnavailable={onUnavailable} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
           {canSelect && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
           {fading && <div className="zone-inspection-fade" aria-hidden="true" />}
@@ -221,17 +257,24 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
           ].filter(Boolean).join(' and ')}. Reopen the showroom to retry.
         </p>}
         <div className="zone-controls">
-          <p>Click or tap to inspect · Drag to orbit · Scroll or pinch to zoom</p>
-          <label>Viewpoint
+          <p>Click or tap to inspect · Drag to {perspective === 'first-person' ? 'look' : 'orbit'}
+            {perspective !== 'first-person' && ' · Scroll or pinch to zoom'} · V switches camera</p>
+          <label>Camera
+            <select value={perspective} disabled={cameraBusy} onChange={event =>
+              changePerspective(event.target.value as ShowroomPerspective)}>
+              {perspectives.map(value => <option key={value} value={value}>{perspectiveLabels[value]}</option>)}
+            </select>
+          </label>
+          {perspective === 'overview' && <label>Viewpoint
             <select disabled={cameraBusy || !!closeUp} value={view} onChange={event => {
               setHovered(null)
-              setRestoredOverview(null)
+              setRestoredView(null)
               setView(event.target.value as Viewpoint)
             }}>
               {(Object.keys(viewpoints) as Viewpoint[]).map(key =>
                 <option key={key} value={key}>{viewpoints[key].label}</option>)}
             </select>
-          </label>
+          </label>}
           <button type="button" disabled={cameraBusy || !!closeUp} onClick={reset}>Reset view</button>
           {import.meta.env.DEV && character?.asset && <label>Character animation
             <select value={locomotion} onChange={event => setLocomotion(event.target.value as LocomotionState)}>

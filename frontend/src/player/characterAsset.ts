@@ -5,6 +5,7 @@ import {
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createCharacterAnimation } from './characterAnimation'
+import { characterLayer } from './playerCamera'
 
 export const nexTechCharacterUrl = `${import.meta.env.BASE_URL}models/characters/man-in-t-shirt-rigged.glb`
 
@@ -65,6 +66,7 @@ async function loadCharacter(url: string, signal: AbortSignal): Promise<Characte
       arm.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis, angle))
     }
     for (const mesh of meshes) {
+      mesh.layers.set(characterLayer)
       mesh.castShadow = true
       mesh.receiveShadow = true
     }

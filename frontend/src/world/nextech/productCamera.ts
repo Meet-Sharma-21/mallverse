@@ -12,12 +12,14 @@ const clearance = 0.032
 const near = 0.015
 const fov = 50
 
-function architectureBounds(architecture: Object3D) {
+export function architectureBounds(architecture: Object3D, ignore?: Object3D) {
   const boxes: Box3[] = []
   const instance = new Matrix4()
   const world = new Matrix4()
   architecture.updateWorldMatrix(true, true)
-  architecture.traverseVisible(object => {
+  function visit(object: Object3D) {
+    if (!object.visible || object === ignore) return
+    for (const child of object.children) visit(child)
     // Each graphic in the signage atlas already has a solid, instanced backing.
     if (!(object instanceof Mesh) || object.name === 'NexTech retail signage') return
     const geometry = object.geometry
@@ -33,19 +35,21 @@ function architectureBounds(architecture: Object3D) {
     } else {
       boxes.push(geometry.boundingBox.clone().applyMatrix4(object.matrixWorld))
     }
-  })
+  }
+  visit(architecture)
   return boxes
 }
 
 export function fitProductCamera(display: Object3D, architecture: Object3D, products: Object3D, aspect: number,
   canReach: (pose: ProductCameraPose, clear: (from: Vector3, to: Vector3) => boolean) => boolean,
+  ignore?: Object3D,
 ) {
   const bounds = new Box3().setFromObject(display, true)
   if (bounds.isEmpty() || !(aspect > 0)) return null
   const target = bounds.getCenter(new Vector3())
   const dimensions = bounds.getSize(new Vector3())
   const front = new Vector3(0, 0, 1).transformDirection(display.matrixWorld)
-  const obstacles = architectureBounds(architecture)
+  const obstacles = architectureBounds(architecture, ignore)
   const cameraObstacles = [...obstacles, bounds].map(box => box.clone().expandByScalar(clearance))
   const checkedProducts = new Set([display])
   const ray = new Ray()

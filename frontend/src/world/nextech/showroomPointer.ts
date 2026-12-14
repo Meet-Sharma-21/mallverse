@@ -1,4 +1,5 @@
 import { Quaternion, Raycaster, Vector2, Vector3, type Camera } from 'three'
+import { cameraDragThreshold } from '../../player/playerCameraInput'
 import type { ProductSelection } from './productSelection'
 
 export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => Camera,
@@ -21,6 +22,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
     ndc.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2)
     const camera = getCamera()
     camera.updateWorldMatrix(true, false)
+    ray.layers.mask = camera.layers.mask
     ray.setFromCamera(ndc, camera)
     return pick(ray)
   }
@@ -48,7 +50,7 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
   }
 
   function moved(event: PointerEvent) {
-    return !!gesture && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 5
+    return !!gesture && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > cameraDragThreshold
   }
 
   function move(event: PointerEvent) {

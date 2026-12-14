@@ -3,12 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { DirectionalLight, Group } from 'three'
 import type { CharacterAsset } from './characterAsset'
 import type { LocomotionState } from './characterAnimation'
-
-export type CharacterSpawn = Readonly<{
-  position: readonly [x: number, y: number, z: number]
-  /** Radians from the asset's forward (+Z) direction. */
-  yaw: number
-}>
+import { characterLayer, characterPlacementName, type PlayerTransform } from './playerCamera'
 
 const shadowInterval = 1 / 24
 
@@ -18,7 +13,7 @@ function refreshShadows(lights: readonly DirectionalLight[]) {
 
 export function PlayerCharacter({ asset, spawn, locomotion }: {
   asset: CharacterAsset
-  spawn: CharacterSpawn
+  spawn: PlayerTransform
   locomotion: LocomotionState
 }) {
   const get = useThree(state => state.get)
@@ -30,7 +25,7 @@ export function PlayerCharacter({ asset, spawn, locomotion }: {
   useLayoutEffect(() => {
     const { scene } = get()
     const placement = new Group()
-    placement.name = 'Character spawn'
+    placement.name = characterPlacementName
     placement.position.set(...spawn.position)
     placement.rotation.y = spawn.yaw
     placement.add(asset.model)
@@ -40,6 +35,8 @@ export function PlayerCharacter({ asset, spawn, locomotion }: {
     const lights = (rig?.children ?? []).filter(
       (object): object is DirectionalLight => object instanceof DirectionalLight && object.castShadow,
     )
+    // The existing shadow map still includes the character in first person.
+    for (const light of lights) light.shadow.camera.layers.enable(characterLayer)
     shadowLights.current = lights
     room.add(placement)
     placement.updateWorldMatrix(true, false)
