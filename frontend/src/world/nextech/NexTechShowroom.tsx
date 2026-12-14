@@ -13,6 +13,7 @@ import { ShowroomProducts } from './ShowroomProducts'
 import { ShowroomCamera, type ShowroomCameraMode, type ShowroomOverview } from './ShowroomCamera'
 import { PlayerCharacter, type CharacterSpawn } from '../../player/PlayerCharacter'
 import { nexTechCharacterUrl, useCharacterAsset } from '../../player/characterAsset'
+import type { LocomotionState } from '../../player/characterAnimation'
 import './showroom.css'
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -69,6 +70,7 @@ const characterSpawn: CharacterSpawn = { position: [-1.25, 0, 0.4], yaw: 0.35 }
 
 export default function NexTechShowroom({ products }: { products: readonly ProductDefinition[] }) {
   const character = useCharacterAsset(nexTechCharacterUrl)
+  const [locomotion, setLocomotion] = useState<LocomotionState>('stationary')
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [handoff, setHandoff] = useState<Inspection | null>(null)
   const pendingSelection = useRef<ProductSelection | null>(null)
@@ -202,7 +204,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
             fallback={<ShowroomFallback />}>
             <NexTechZone images={images} />
-            {character?.asset && <PlayerCharacter asset={character.asset} spawn={characterSpawn} />}
+            {character?.asset && <PlayerCharacter asset={character.asset} spawn={characterSpawn} locomotion={locomotion} />}
             <ShowroomProducts products={products} onReady={setReadyCollection} onStatus={setProductStatus}
               onAvailable={setAvailable} onHover={setHovered} onSelect={onSelect} />
             <ShowroomCamera view={view} revision={revision} closeUp={closeUp} collection={products}
@@ -231,6 +233,13 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
             </select>
           </label>
           <button type="button" disabled={cameraBusy || !!closeUp} onClick={reset}>Reset view</button>
+          {import.meta.env.DEV && character?.asset && <label>Character animation
+            <select value={locomotion} onChange={event => setLocomotion(event.target.value as LocomotionState)}>
+              <option value="stationary">Stationary</option>
+              <option value="walking">Walk</option>
+              <option value="running">Run</option>
+            </select>
+          </label>}
         </div>
         <div className="zone-controls zone-selection">
           {available.length > 0 && <details className="zone-product-menu">

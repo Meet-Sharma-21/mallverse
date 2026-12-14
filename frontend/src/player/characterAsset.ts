@@ -4,12 +4,14 @@ import {
   type AnimationClip, type BufferGeometry, type Group, type Material, type Skeleton,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { createCharacterAnimation } from './characterAnimation'
 
 export const nexTechCharacterUrl = `${import.meta.env.BASE_URL}models/characters/man-in-t-shirt-rigged.glb`
 
 export type CharacterAsset = Readonly<{
   model: Group
   clips: readonly AnimationClip[]
+  animation: ReturnType<typeof createCharacterAnimation>
   dispose: () => void
 }>
 
@@ -25,6 +27,7 @@ async function loadCharacter(url: string, signal: AbortSignal): Promise<Characte
   const materials = new Set<Material>()
   const textures = new Set<Texture>()
   const bitmaps = new Set<ImageBitmap>()
+  let animation: CharacterAsset['animation'] | undefined
   model.traverse(object => {
     if (!(object instanceof SkinnedMesh)) return
     meshes.push(object)
@@ -41,6 +44,7 @@ async function loadCharacter(url: string, signal: AbortSignal): Promise<Characte
   })
   function dispose() {
     model.removeFromParent()
+    animation?.dispose()
     for (const skeleton of skeletons) skeleton.dispose()
     for (const geometry of geometries) geometry.dispose()
     for (const material of materials) material.dispose()
@@ -70,7 +74,8 @@ async function loadCharacter(url: string, signal: AbortSignal): Promise<Characte
     model.position.y -= bounds.min.y
     model.name = 'Showroom character'
     model.updateMatrixWorld(true)
-    return { model, clips, dispose }
+    animation = createCharacterAnimation(model, clips)
+    return { model, clips, animation, dispose }
   } catch (error) {
     dispose()
     throw error
