@@ -11,6 +11,8 @@ import type { ProductDefinition } from '../../products/types'
 import type { ProductSelection } from './productSelection'
 import { ShowroomProducts } from './ShowroomProducts'
 import { ShowroomCamera, type ShowroomCameraMode, type ShowroomOverview } from './ShowroomCamera'
+import { PlayerCharacter, type CharacterSpawn } from '../../player/PlayerCharacter'
+import { nexTechCharacterUrl, useCharacterAsset } from '../../player/characterAsset'
 import './showroom.css'
 
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -62,8 +64,11 @@ type Inspection = {
 }
 
 const handoffDuration = 160
+// Beside the centre aisle, in the gap between the front and rear display islands.
+const characterSpawn: CharacterSpawn = { position: [-1.25, 0, 0.4], yaw: 0.35 }
 
 export default function NexTechShowroom({ products }: { products: readonly ProductDefinition[] }) {
+  const character = useCharacterAsset(nexTechCharacterUrl)
   const [inspection, setInspection] = useState<Inspection | null>(null)
   const [handoff, setHandoff] = useState<Inspection | null>(null)
   const pendingSelection = useRef<ProductSelection | null>(null)
@@ -197,6 +202,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }}
             fallback={<ShowroomFallback />}>
             <NexTechZone images={images} />
+            {character?.asset && <PlayerCharacter asset={character.asset} spawn={characterSpawn} />}
             <ShowroomProducts products={products} onReady={setReadyCollection} onStatus={setProductStatus}
               onAvailable={setAvailable} onHover={setHovered} onSelect={onSelect} />
             <ShowroomCamera view={view} revision={revision} closeUp={closeUp} collection={products}
@@ -205,6 +211,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
           {canSelect && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
           {fading && <div className="zone-inspection-fade" aria-hidden="true" />}
         </div>
+        {character?.failed && <p role="status">The showroom character could not load.</p>}
         {productStatus && <p role="status">{productStatus}</p>}
         {images && (!images.marble || !images.metal) && <p role="status">
           Using a simplified finish for {[

@@ -260,6 +260,30 @@ This document records the sources, licences and usage permissions of third-party
 - Intended usage: NexTech computer monitor display and product inspection
 - Visual quality validation: Pending
 
+## Asset 011 — Man in T-Shirt and Jeans
+
+- Asset ID: CHAR-001
+- Category: Character
+- Provider: Grab3D
+- Source: https://grab3d.com/models/characters/man-in-t-shirt/
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Commercial use, modification and redistribution: Permitted
+- Attribution: Not required
+- Format: Rigged GLB (glTF 2.0)
+- Local path: frontend/public/models/characters/man-in-t-shirt-rigged.glb
+- SHA-256: `fd28741177f5dda9942aa444b3035d11d07d80f7b70044445ececb1586d98d5f`
+- Verified local file size: 13,316,320 bytes
+- Verified geometry: 300,000 triangles, one skinned mesh, one material
+- Verified native height: 1.78 m
+- Verified skeleton: 24 joints
+- Verified textures: Three embedded 2048 × 2048 JPEGs for base colour, normal and packed metallic–roughness
+- Verified clips: `walk` (1.000 s) and `run` (0.625 s)
+- Authored idle clip: Absent
+- Runtime presentation: Stationary A-pose with lowered upper arms and soles aligned to the showroom floor
+- Source-file modifications: None
+- Intended usage: Stationary NexTech character and future player foundation
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.
