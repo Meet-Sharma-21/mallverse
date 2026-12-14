@@ -9,20 +9,15 @@ import type { ProductDefinition } from '../../products/types'
 import type { DisplayLocation } from './displayLocations'
 import { placeProduct } from './productPlacement'
 
-// These GLBs have embedded images. Parsing the bytes privately keeps showroom GPU
-// resources independent of the inspection loader's cache, including during teardown.
-export async function loadShowroomProduct(product: ProductDefinition, location: DisplayLocation, signal: AbortSignal) {
-  const response = await fetch(product.modelUrl, { signal })
-  if (!response.ok) throw new Error(`Model request returned ${response.status}`)
-  const bytes = await response.arrayBuffer()
-  signal.throwIfAborted()
+// Parse privately so the prepared graph owns its resources and never uses the inspection cache.
+export async function prepareShowroomProduct(bytes: ArrayBuffer, product: ProductDefinition, location: DisplayLocation) {
   const { scene: model, animations } = await new GLTFLoader().parseAsync(bytes, '')
   const geometry = new Set<BufferGeometry>()
   const materials = new Set<Material>()
   const textures = new Set<Texture>()
   const bitmaps = new Set<ImageBitmap>()
   const reducedImages = new Map<Texture['source'], TextureSource<HTMLCanvasElement>>()
-  let releaseFinishes: (() => void) | undefined
+  const artwork = new Map<Material, Texture>()
   model.traverse(mesh => {
     if (!(mesh instanceof Mesh)) return
     geometry.add(mesh.geometry)
@@ -42,14 +37,13 @@ export async function loadShowroomProduct(product: ProductDefinition, location: 
     bitmaps.clear()
   }
   function dispose() {
-    releaseFinishes?.()
+    for (const map of artwork.values()) map.dispose()
     for (const buffer of geometry) buffer.dispose()
     for (const material of materials) material.dispose()
     for (const texture of textures) texture.dispose()
     closeBitmaps()
   }
   try {
-    signal.throwIfAborted()
     const limit = ['ELEC-TV-001', 'ELEC-MON-001', 'ELEC-LP-001'].includes(product.id) ? 512 : 256
     for (const texture of textures) {
       const image = texture.image as ImageBitmap | HTMLImageElement
@@ -88,7 +82,7 @@ export async function loadShowroomProduct(product: ProductDefinition, location: 
 
     model.rotateX((product.camera?.modelPitchDegrees ?? 0) * Math.PI / 180)
     if (import.meta.env.DEV && product.localPreview) {
-      releaseFinishes = applyPreviewFinishes(product.id, model, limit)
+      applyPreviewFinishes(product.id, model, limit, { materials, artwork })
       if (product.id === 'ELEC-EB-001') {
         const hinge = createHinge(model, animations)
         if (hinge) {
@@ -102,14 +96,48 @@ export async function loadShowroomProduct(product: ProductDefinition, location: 
       }
     }
     const { display, selection } = placeProduct(model, product, location)
-    await reduceDenseGeometry(display, geometry, signal)
+    await reduceDenseGeometry(display, geometry)
     batchStaticParts(display, geometry)
-    const rendered = new Set<BufferGeometry>()
-    display.traverse(mesh => { if (mesh instanceof Mesh) rendered.add(mesh.geometry) })
-    for (const buffer of geometry) {
-      if (!rendered.has(buffer)) { buffer.dispose(); geometry.delete(buffer) }
+    const renderedGeometry = new Set<BufferGeometry>()
+    const renderedMaterials = new Set<Material>()
+    const renderedTextures = new Set<Texture>()
+    display.traverse(mesh => {
+      if (!(mesh instanceof Mesh)) return
+      renderedGeometry.add(mesh.geometry)
+      for (const material of [mesh.material].flat()) renderedMaterials.add(material)
+    })
+    for (const material of renderedMaterials) {
+      for (const value of Object.values(material)) if (value instanceof Texture) renderedTextures.add(value)
     }
-    return { display, selection, dispose }
+    for (const buffer of geometry) {
+      if (!renderedGeometry.has(buffer)) { buffer.dispose(); geometry.delete(buffer) }
+    }
+    for (const material of materials) {
+      if (renderedMaterials.has(material)) continue
+      material.dispose()
+      artwork.get(material)?.dispose()
+      artwork.delete(material)
+      materials.delete(material)
+    }
+    for (const texture of textures) {
+      if (!renderedTextures.has(texture)) { texture.dispose(); textures.delete(texture) }
+    }
+    const images = new Set([...textures, ...artwork.values()].map(texture => texture.image as { width: number; height: number }))
+    for (const image of bitmaps) {
+      if (images.has(image)) continue
+      if (!Cache.enabled) image.close()
+      bitmaps.delete(image)
+    }
+    const buffers = new Set<ArrayBufferLike>()
+    for (const buffer of geometry) {
+      for (const attr of [buffer.index, ...Object.values(buffer.attributes), ...Object.values(buffer.morphAttributes).flat()]) {
+        if (attr) buffers.add(attr.array.buffer)
+      }
+    }
+    let retainedBytes = 0
+    for (const image of images) retainedBytes += image.width * image.height * 4
+    for (const buffer of buffers) retainedBytes += buffer.byteLength
+    return { display, selection, retainedBytes, dispose }
   } catch (error) {
     dispose()
     throw error
@@ -117,7 +145,7 @@ export async function loadShowroomProduct(product: ProductDefinition, location: 
 }
 
 // One static display representation. The inspection scene keeps its own full-detail asset.
-async function reduceDenseGeometry(display: Group, owned: Set<BufferGeometry>, signal: AbortSignal) {
+async function reduceDenseGeometry(display: Group, owned: Set<BufferGeometry>) {
   const parts = new Map<BufferGeometry, Mesh[]>()
   display.traverse(mesh => {
     if (!(mesh instanceof Mesh) || 'isSkinnedMesh' in mesh || mesh.geometry.groups.length) return
@@ -131,7 +159,6 @@ async function reduceDenseGeometry(display: Group, owned: Set<BufferGeometry>, s
   const { SimplifyModifier } = await import('three/addons/modifiers/SimplifyModifier.js')
   const modifier = new SimplifyModifier()
   for (const [geometry, meshes] of parts) {
-    signal.throwIfAborted()
     const count = geometry.attributes.position.count
     const reduced = await modifier.modify(geometry, Math.floor(count * 0.66))
     owned.add(reduced)

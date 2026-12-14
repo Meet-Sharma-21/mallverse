@@ -1,4 +1,4 @@
-import { CanvasTexture, Matrix3, Mesh, MeshStandardMaterial, SRGBColorSpace, Vector2, Vector3, type Group } from 'three'
+import { CanvasTexture, Matrix3, Mesh, MeshStandardMaterial, SRGBColorSpace, Vector2, Vector3, type Group, type Material, type Texture } from 'three'
 
 type Screen = 'phone' | 'laptop' | 'tv' | 'monitor'
 type ScreenSpec = { kind: Screen; mesh?: string; material?: string; right?: Vector3 }
@@ -60,7 +60,7 @@ function screenArtwork(kind: Screen, aspect: number, limit: number) {
   return map
 }
 
-function installScreen(mesh: Mesh, material: MeshStandardMaterial, spec: ScreenSpec, maps: CanvasTexture[], limit: number) {
+function installScreen(mesh: Mesh, material: MeshStandardMaterial, spec: ScreenSpec, limit: number) {
   // Project onto the authored screen geometry. The monitor's curved surface stays intact.
   const right = spec.right ?? new Vector3(1, 0, 0)
   const point = new Vector3()
@@ -79,7 +79,6 @@ function installScreen(mesh: Mesh, material: MeshStandardMaterial, spec: ScreenS
   }
   const size = max.clone().sub(min)
   const map = screenArtwork(spec.kind, size.x / size.y, limit)
-  maps.push(map)
   if (spec.kind !== 'laptop') material.roughness = spec.kind === 'tv' ? 0.29 : 0.19
   const authoredMatrix = mesh.matrixWorld.clone()
   const authoredNormals = new Matrix3().getNormalMatrix(authoredMatrix)
@@ -117,6 +116,7 @@ function installScreen(mesh: Mesh, material: MeshStandardMaterial, spec: ScreenS
         totalEmissiveRadiance += texture2D(previewArtwork, previewScreenUv).rgb * (0.63 * displayMask);
       `)
   }
+  return map
 }
 
 function refineMaterial(id: string, name: string, material: MeshStandardMaterial) {
@@ -130,7 +130,10 @@ function refineMaterial(id: string, name: string, material: MeshStandardMaterial
 }
 
 // Capture the authored display frame before the showroom applies its placement transform.
-export function applyPreviewFinishes(id: string, model: Group, limit = 768) {
+export function applyPreviewFinishes(id: string, model: Group, limit = 768, owned?: {
+  materials: Set<Material>
+  artwork: Map<Material, Texture>
+}) {
   const spec = screens[id]
   const maps: CanvasTexture[] = []
   const restore: Array<() => void> = []
@@ -145,10 +148,14 @@ export function applyPreviewFinishes(id: string, model: Group, limit = 768) {
       || (id === 'ELEC-MON-001' && source.name === '0136_Charcoal')
     if (!isScreen && !isFinish) return
     const material = source.clone()
-    if (isScreen) installScreen(mesh, material, spec, maps, limit)
-    else refineMaterial(id, source.name, material)
+    if (isScreen) {
+      const map = installScreen(mesh, material, spec, limit)
+      if (owned) owned.artwork.set(material, map)
+      else maps.push(map)
+    } else refineMaterial(id, source.name, material)
     mesh.material = material
-    restore.push(() => {
+    if (owned) owned.materials.add(material)
+    else restore.push(() => {
       mesh.material = source
       material.dispose()
     })

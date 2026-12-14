@@ -4,7 +4,7 @@ import { Group } from 'three'
 import { productCatalogue } from '../../products/catalog'
 import type { ProductDefinition } from '../../products/types'
 import { displayLocations } from './displayLocations'
-import { loadShowroomProduct } from './showroomProduct'
+import { acquireShowroomAsset } from './showroomAssetCache'
 import { createProductPicker, type ProductSelection } from './productSelection'
 import { bindShowroomPointer } from './showroomPointer'
 
@@ -27,32 +27,39 @@ export function ShowroomProducts({ products, onStatus, onAvailable, onHover, onS
     const group = new Group()
     group.name = 'NexTech products'
     scene.add(group)
-    const releases: Array<() => void> = []
+    const releases = new Set<() => void>()
+    const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     async function populate() {
       const notices: string[] = []
+      await nextFrame()
       for (const location of displayLocations) {
         const product = products.find(item => item.id === location.intendedProductId)
         if (!product) continue
-        // Let architecture and each previous upload paint before starting the next decode.
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
         if (controller.signal.aborted) return
         onStatus(`Loading ${product.name}…`)
         const original = productCatalogue.find(item => item.id === product.id)
         const candidates = product.localPreview && original ? [product, original] : [product]
         let loaded = false
         for (const candidate of candidates) {
+          const lease = acquireShowroomAsset(candidate, location)
+          releases.add(lease.release)
           try {
-            const { display, selection, dispose } = await loadShowroomProduct(candidate, location, controller.signal)
-            if (controller.signal.aborted) { dispose(); return }
+            const prepared = await lease.result
+            if (controller.signal.aborted) return
+            // Only the node tree is per renderer. The cache owns its shared resources.
+            const display = prepared.display.clone(true)
+            const { selection } = prepared
             group.add(display)
-            releases.push(dispose)
             picker.register(display, selection)
             onAvailable(previous => [...previous, selection])
             if (candidate !== product) notices.push(`${product.name} uses the original model.`)
             loaded = true
             invalidate()
+            if (!lease.ready) await nextFrame()
             break
           } catch {
+            releases.delete(lease.release)
+            lease.release()
             if (controller.signal.aborted) return
           }
         }

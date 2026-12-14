@@ -18,6 +18,10 @@ const fits: Readonly<Record<CatalogueProductId, Fit>> = {
   'ELEC-MON-001': { axis: 'x', metres: 0.810, previewYaw: -45 },
 }
 
+export function placementCacheKey(location: DisplayLocation) {
+  return JSON.stringify([location, fits[location.intendedProductId], cradle])
+}
+
 function bounds(object: Object3D) {
   return new Box3().setFromObject(object, true)
 }
