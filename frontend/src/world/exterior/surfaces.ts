@@ -48,6 +48,10 @@ export class ExteriorSurfaces {
     if (solid) this.boundaries.box(solid, matrix)
   }
 
+  block(kind: ExteriorSolid, centre: Point, size: Point) {
+    this.boundaries.box(kind, new Matrix4().makeScale(...size).setPosition(...centre))
+  }
+
   beam(finish: Finish, a: Point, b: Point, width: number, depth = width, solid?: ExteriorSolid) {
     const start = new Vector3(...a)
     const axis = new Vector3(...b).sub(start)

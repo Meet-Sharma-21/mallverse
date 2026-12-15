@@ -1,3 +1,4 @@
+import { buildPlazaFurniture } from './plazaFurniture'
 import { textureProfile } from './materials'
 import { exteriorLayout } from './layout'
 import { ExteriorSurfaces, type Point } from './surfaces'
@@ -99,5 +100,6 @@ export function buildArrival(scene: ExteriorSurfaces) {
       for (const sign of [-1, 1]) scene.box('reveal', [x + sign * length * 0.23, 0.22, cz + radius], [0.36, 0.44, 0.56], 0, 'seating')
     }
   }
+  buildPlazaFurniture(scene)
   return beds
 }
