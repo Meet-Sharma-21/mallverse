@@ -103,9 +103,11 @@ export class ExteriorSurfaces {
       this.instances.push(mesh)
       this.zone.add(mesh)
     }
-    this.zone.userData.exteriorBoundaries = this.boundaries.finish()
+    const boundaries = this.boundaries.finish()
+    this.zone.userData.exteriorBoundaries = boundaries
     this.boxes.clear()
     this.faces.clear()
+    return boundaries
   }
 
   loadMaps(anisotropy: number, invalidate: () => void) {

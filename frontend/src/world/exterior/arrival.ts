@@ -1,6 +1,7 @@
 import { textureProfile } from './materials'
 import { exteriorLayout } from './layout'
 import { ExteriorSurfaces, type Point } from './surfaces'
+import type { PlantingBed } from './vegetation'
 
 export function buildArrival(scene: ExteriorSurfaces) {
   const { building, canopy, entrance, plaza, approach, landscaping } = exteriorLayout
@@ -59,12 +60,15 @@ export function buildArrival(scene: ExteriorSurfaces) {
     scene.beam('bronze', foot, section(x + 2.6, 0.67, 0.1), 0.37, 0.5, 'support')
   }
 
+  const beds: PlantingBed[] = []
   // Low planted islands have continuous seat edges. The outer pocket remains accessible around each bed.
   for (const pocket of landscaping) {
     const cx = (pocket.x[0] + pocket.x[1]) / 2
     for (const [offset, cz, length] of [[-2.4, 55, 32], [3.5, 65, 25]]) {
       const x = cx + offset * Math.sign(cx)
       const radius = 1.9, half = length / 2 - radius
+      const rimHeight = 0.46, crestHeight = 0.57
+      beds.push({ x, z: cz, halfLength: half, radius, rimHeight, crestHeight })
       scene.planterBounds(x, cz, half, radius)
       const rim: Point[] = []
       for (const end of [1, -1]) {
@@ -82,27 +86,18 @@ export function buildArrival(scene: ExteriorSurfaces) {
       const scale = Math.round(perimeter / repeat) * repeat / perimeter
       for (const [i, p] of rim.entries()) {
         const q = rim[(i + 1) % rim.length]
-        const top = (v: Point): Point => [v[0], 0.46, v[2]]
-        const bed = (v: Point): Point => [x + (v[0] - x) * 0.95, 0.46, cz + (v[2] - cz) * 0.73]
+        const top = (v: Point): Point => [v[0], rimHeight, v[2]]
+        const bed = (v: Point): Point => [x + (v[0] - x) * 0.95, rimHeight, cz + (v[2] - cz) * 0.73]
         const next = travel + Math.hypot(q[0] - p[0], q[2] - p[2]) * scale
         scene.quad('limestone', p, q, top(q), top(p), undefined,
-          [[travel, 0], [next, 0], [next, 0.46], [travel, 0.46]])
+          [[travel, 0], [next, 0], [next, rimHeight], [travel, rimHeight]])
         travel = next
         scene.quad('limestone', top(p), top(q), bed(q), bed(p))
-        scene.quad('planting', bed(p), bed(q), [x, 0.57, cz], [x, 0.57, cz])
-      }
-      // Staggered drifts of blade-like grasses, merged into one opaque finish.
-      for (let k = 0; k < length * 4; k++) {
-        const px = x - half + 2 * half * ((k * 0.618034) % 1)
-        const pz = cz - 1 + 2 * ((k * 0.414214) % 1)
-        for (let n = 0; n < 4; n++) {
-          const a = k * 1.3 + n * 1.57
-          const tip: Point = [px + 0.28 * Math.cos(a), 0.73 + 0.21 * Math.sin(k * 2.4) ** 2, pz + 0.28 * Math.sin(a)]
-          scene.quad('foliage', [px - 0.055, 0.53, pz], [px + 0.055, 0.53, pz + 0.04], tip, tip)
-        }
+        scene.quad('planting', bed(p), bed(q), [x, crestHeight, cz], [x, crestHeight, cz])
       }
       scene.box('copper', [x, 0.49, cz + radius + 0.17], [length * 0.56, 0.12, 0.55], 0, 'seating')
       for (const sign of [-1, 1]) scene.box('reveal', [x + sign * length * 0.23, 0.22, cz + radius], [0.36, 0.44, 0.56], 0, 'seating')
     }
   }
+  return beds
 }

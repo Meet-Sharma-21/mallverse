@@ -1,6 +1,6 @@
 import { Canvas, useThree } from '@react-three/fiber'
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { MathUtils, NeutralToneMapping, PerspectiveCamera, Vector3 } from 'three'
+import { DirectionalLight, MathUtils, NeutralToneMapping, PerspectiveCamera, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { characterLayer, createPlayerLook, createPlayerView, type PlayerPerspective } from '../../player/playerCamera'
 import { PlayerCharacter } from '../../player/PlayerCharacter'
@@ -42,7 +42,10 @@ function ExteriorArchitecture() {
   const get = useThree(state => state.get)
   useLayoutEffect(() => {
     const { scene, gl, invalidate } = get()
-    const { zone, dispose } = buildExterior(Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1, invalidate)
+    const { zone, dispose } = buildExterior(Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1, invalidate, () => {
+      const sun = scene.getObjectByName(exteriorLightingName)?.children.find(light => light instanceof DirectionalLight)
+      if (sun instanceof DirectionalLight) sun.shadow.needsUpdate = true
+    })
     scene.add(zone)
     invalidate()
     return () => {

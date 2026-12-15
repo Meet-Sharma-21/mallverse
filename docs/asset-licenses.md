@@ -316,6 +316,20 @@ This document records the sources, licences and usage permissions of third-party
 - Modifications: Original JPGs. The scene lifts the base colour in linear space and aligns the scanned joints with the existing paving courses.
 - Intended usage: MallVerse exterior plaza and vestibule paving
 
+## Assets 014–016 — Exterior vegetation
+
+All three assets below are from Poly Haven and are licensed under CC0 1.0 Universal. The exterior uses only the prepared GLBs. They share instanced geometry and embedded colour textures. Foliage uses packed alpha cutouts.
+
+- Provider licence: https://polyhaven.com/license
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 15 December 2026
+
+| Asset ID | Source and creator | Local path | Preparation |
+| --- | --- | --- | --- |
+| VEG-EXT-TREE-001 | [Tree Small 02](https://polyhaven.com/a/tree_small_02), Rico Cilliers | `frontend/public/models/vegetation/wild-syringa.glb` | Reduced the source trunk and branch meshes, retained their bark UVs, resized the two bark colour maps to 512 × 512 and arranged new crown cards along the source branch geometry. Cropped the source leaf colour and mask into one 256 × 512 cutout. 4,564 triangles. |
+| VEG-EXT-FERN-001 | [Fern 02](https://polyhaven.com/a/fern_02), Rico Cilliers and Rob Tuytel | `frontend/public/models/vegetation/fern.glb` | Selected source variants A and D, reduced each to 260 triangles and combined the source colour and opacity into one shared 512 × 512 cutout. |
+| VEG-EXT-GROUNDCOVER-001 | [Shrub 01](https://polyhaven.com/a/shrub_01), Rico Cilliers | `frontend/public/models/vegetation/flowering-groundcover.glb` | Reduced the source plant strip to 390 triangles and combined the source colour and opacity into a 512 × 512 cutout. |
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.

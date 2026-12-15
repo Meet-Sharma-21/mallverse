@@ -14,8 +14,7 @@ const finishes = {
   roof: { color: '#a49e92', roughness: 0.8 },
   paving: { color: '#c4b9a7', roughness: 0.94 },
   inlay: { color: '#9b8e7b', roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 },
-  planting: { color: '#647258', roughness: 1 },
-  foliage: { color: '#83916b', roughness: 1 },
+  planting: { color: '#514b38', roughness: 1 },
   light: { color: '#ffedce', emissive: '#ffdaa0', emissiveIntensity: 0.72 },
 } as const
 

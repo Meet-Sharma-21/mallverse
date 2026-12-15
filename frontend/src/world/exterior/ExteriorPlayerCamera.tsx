@@ -6,7 +6,7 @@ import {
   characterLayer, type createPlayerLook, type PlayerPerspective, type PlayerTransform,
 } from '../../player/playerCamera'
 import { createCameraClearance, followPlayer } from '../../player/playerCameraFollow'
-import { readExteriorBoundaries } from './exteriorBoundaries'
+import { exteriorZoneName, readExteriorBoundaries } from './exteriorBoundaries'
 
 export function ExteriorPlayerCamera({ player, look, perspective }: {
   player: PlayerTransform
@@ -27,10 +27,17 @@ export function ExteriorPlayerCamera({ player, look, perspective }: {
     canvas.tabIndex = 0
     canvas.setAttribute('aria-label', 'Exterior navigation')
     const bounds = readExteriorBoundaries(scene)?.camera ?? []
+    const zone = scene.getObjectByName(exteriorZoneName)
+    let vegetationLoaded = zone?.userData.vegetationLoaded === true
     const clearance = createCameraClearance()
     const follow = followPlayer(camera, new Vector3(), player, perspective, look,
       perspective === 'third-person' ? {
-        refresh: () => false,
+        refresh: () => {
+          const next = zone?.userData.vegetationLoaded === true
+          const changed = next !== vegetationLoaded
+          vegetationLoaded = next
+          return changed
+        },
         distance: (pivot, back, desired, aspect) => clearance(bounds, pivot, back, desired, aspect),
       } : undefined)
     follow(0, true)

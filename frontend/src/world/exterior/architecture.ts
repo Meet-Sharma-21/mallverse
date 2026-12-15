@@ -3,6 +3,7 @@ import { buildArrival } from './arrival'
 import { buildFacade } from './facade'
 import { exteriorLayout } from './layout'
 import { ExteriorSurfaces } from './surfaces'
+import { mountExteriorVegetation } from './vegetation'
 
 function canvas(width: number, height: number) {
   const image = document.createElement('canvas')
@@ -34,12 +35,12 @@ function daylight() {
   return map
 }
 
-export function buildExterior(anisotropy: number, invalidate: () => void) {
+export function buildExterior(anisotropy: number, invalidate: () => void, refreshShadows: () => void) {
   const surfaces = new ExteriorSurfaces()
   const environment = daylight()
   buildFacade(surfaces)
-  buildArrival(surfaces)
-  surfaces.finish(environment)
+  const beds = buildArrival(surfaces)
+  const { camera } = surfaces.finish(environment)
 
   const ctx = canvas(1024, 160)
   ctx.fillStyle = '#fff1d9'
@@ -56,9 +57,14 @@ export function buildExterior(anisotropy: number, invalidate: () => void) {
   brand.position.set(0, exteriorLayout.canopy.underside + 0.80, exteriorLayout.canopy.z[1] + 0.02)
   surfaces.zone.add(brand)
   const releaseMaps = surfaces.loadMaps(anisotropy, invalidate)
+  const vegetation = mountExteriorVegetation(surfaces.zone, beds, camera, () => {
+    refreshShadows()
+    invalidate()
+  })
   return {
     zone: surfaces.zone,
     dispose() {
+      vegetation.dispose()
       releaseMaps()
       surfaces.dispose()
       geometry.dispose()
