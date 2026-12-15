@@ -3,6 +3,7 @@ import { buildArrival } from './arrival'
 import { buildFacade } from './facade'
 import { exteriorLayout } from './layout'
 import { ExteriorSurfaces } from './surfaces'
+import { buildSurroundings } from './surroundings'
 import { mountExteriorVegetation } from './vegetation'
 
 function canvas(width: number, height: number) {
@@ -56,6 +57,8 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
   brand.name = 'MallVerse illuminated wordmark'
   brand.position.set(0, exteriorLayout.canopy.underside + 0.80, exteriorLayout.canopy.z[1] + 0.02)
   surfaces.zone.add(brand)
+  const surroundings = buildSurroundings()
+  surfaces.zone.add(surroundings.group)
   const releaseMaps = surfaces.loadMaps(anisotropy, invalidate)
   const vegetation = mountExteriorVegetation(surfaces.zone, beds, camera, () => {
     refreshShadows()
@@ -64,6 +67,7 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
   return {
     zone: surfaces.zone,
     dispose() {
+      surroundings.dispose()
       vegetation.dispose()
       releaseMaps()
       surfaces.dispose()
