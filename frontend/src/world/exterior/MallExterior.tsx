@@ -41,8 +41,8 @@ class ExteriorBoundary extends Component<{ children: ReactNode }> {
 function ExteriorArchitecture() {
   const get = useThree(state => state.get)
   useLayoutEffect(() => {
-    const { scene, invalidate } = get()
-    const { zone, dispose } = buildExterior()
+    const { scene, gl, invalidate } = get()
+    const { zone, dispose } = buildExterior(Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1, invalidate)
     scene.add(zone)
     invalidate()
     return () => {

@@ -1,11 +1,19 @@
 import { exteriorLayout, exteriorOutline, type PlanPoint } from './layout'
+import { textureProfile, type Finish } from './materials'
+import type { SurfaceUV } from './surfaceUV'
 import type { ExteriorSolid } from './exteriorBoundaries'
-import { ExteriorSurfaces, type Finish, type Point } from './surfaces'
+import { ExteriorSurfaces, type Point } from './surfaces'
 
 /** The glass line stays inside the planning envelope. The ribbon edges return to the glazing. */
 export function buildFacade(scene: ExteriorSurfaces) {
   const { building, entrance, skylight } = exteriorLayout
   const outline = exteriorOutline()
+  const arcLength = [0]
+  for (const [i, [x, z]] of outline.entries()) {
+    const [nx, nz] = outline[(i + 1) % outline.length]
+    arcLength.push(arcLength[i] + Math.hypot(nx - x, nz - z))
+  }
+  const perimeter = arcLength[outline.length]
   function ringPoint(i: number, y: number, inset: number): Point {
     const [x, z] = outline[i]
     // Scale about the atrium for a continuous offset around the radiused corners.
@@ -23,6 +31,15 @@ export function buildFacade(scene: ExteriorSurfaces) {
       hallHalfWidth = 0, solid?: ExteriorSolid) => {
       const bottomA = ringPoint(i, a, inner), bottomB = ringPoint(j, b, inner)
       const topA = ringPoint(i, d, outer), topB = ringPoint(j, c, outer)
+      const repeat = textureProfile(finish)?.repeat ?? 1
+      // Fit an integer number of repeats around the closed shell so the
+      // final bay meets the first without a texture phase jump.
+      const metreScale = Math.round(perimeter / repeat) * repeat / perimeter
+      const coordinates = (start: number, end: number): SurfaceUV[] => {
+        const u = (t: number) => (arcLength[i] + (arcLength[i + 1] - arcLength[i]) * t) * metreScale
+        return [[u(start), a + (b - a) * start - inner], [u(end), a + (b - a) * end - inner],
+          [u(end), d + (c - d) * end - outer], [u(start), d + (c - d) * start - outer]]
+      }
       if (hallHalfWidth > 0 && south) {
         const side = Math.sign(x + outline[j][0])
         const start = side * x, end = side * outline[j][0]
@@ -33,12 +50,12 @@ export function buildFacade(scene: ExteriorSurfaces) {
             p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t,
           ]
           const low = lerp(bottomA, bottomB), high = lerp(topA, topB)
-          if (start < end) scene.quad(finish, low, bottomB, topB, high, solid)
-          else scene.quad(finish, bottomA, low, high, topA, solid)
+          if (start < end) scene.quad(finish, low, bottomB, topB, high, solid, coordinates(t, 1))
+          else scene.quad(finish, bottomA, low, high, topA, solid, coordinates(0, t))
           return
         }
       }
-      scene.quad(finish, bottomA, bottomB, topB, topA, solid)
+      scene.quad(finish, bottomA, bottomB, topB, topA, solid, coordinates(0, 1))
     }
     for (const [level, elevation] of building.levels.entries()) {
       const bottom = Math.max(elevation, floor), top = building.levels[level + 1] ?? building.roof

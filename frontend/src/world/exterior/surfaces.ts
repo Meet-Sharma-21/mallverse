@@ -1,32 +1,19 @@
 import {
-  BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh,
-  Matrix4, Mesh, MeshStandardMaterial, Quaternion, Texture, Vector3,
+  BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh,
+  Matrix4, Mesh, Quaternion, Vector3, type MeshStandardMaterial, type Texture,
 } from 'three'
 import { createExteriorBoundaries, exteriorZoneName, type ExteriorSolid } from './exteriorBoundaries'
 
-const finishes = {
-  limestone: { color: '#dfd2bc', roughness: 0.73 },
-  reveal: { color: '#46423e', roughness: 0.72 },
-  bronze: { color: '#ba9468', metalness: 0.72, roughness: 0.34 },
-  copper: { color: '#705442', metalness: 0.48, roughness: 0.46 },
-  glazing: { color: '#68868b', metalness: 0.72, roughness: 0.16 },
-  frame: { color: '#323f43', metalness: 0.45, roughness: 0.48 },
-  roof: { color: '#a49e92', roughness: 0.8 },
-  paving: { color: '#c4b9a7', roughness: 0.86 },
-  inlay: { color: '#9b8e7b', roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 },
-  planting: { color: '#647258', roughness: 1 },
-  foliage: { color: '#83916b', roughness: 1 },
-  light: { color: '#ffedce', emissive: '#ffdaa0', emissiveIntensity: 0.72 },
-} as const
+import { createExteriorMaterial, loadExteriorMaterials, textureProfile, type Finish } from './materials'
+import { projectQuad, type SurfaceUV } from './surfaceUV'
 
-export type Finish = keyof typeof finishes
 export type Point = readonly [x: number, y: number, z: number]
 
 /** Fixed architectural surfaces are batched by finish; repeated beams share one unit cube. */
 export class ExteriorSurfaces {
   readonly zone = new Group()
   private boundaries = createExteriorBoundaries()
-  private faces = new Map<Finish, number[]>()
+  private faces = new Map<Finish, { positions: number[]; uv: number[] }>()
   private boxes = new Map<Finish, Matrix4[]>()
   private materials = new Map<Finish, MeshStandardMaterial>()
   private geometries = new Set<BufferGeometry>()
@@ -34,11 +21,19 @@ export class ExteriorSurfaces {
 
   constructor() { this.zone.name = exteriorZoneName }
 
-  quad(finish: Finish, a: Point, b: Point, c: Point, d: Point, solid?: ExteriorSolid) {
+  quad(finish: Finish, a: Point, b: Point, c: Point, d: Point, solid?: ExteriorSolid, coordinates?: readonly SurfaceUV[]) {
     if (solid) this.boundaries.quad(solid, a, b, c, d)
     let data = this.faces.get(finish)
-    if (!data) this.faces.set(finish, data = [])
-    data.push(...a, ...b, ...d, ...b, ...c, ...d)
+    if (!data) this.faces.set(finish, data = { positions: [], uv: [] })
+    data.positions.push(...a, ...b, ...d, ...b, ...c, ...d)
+    const profile = textureProfile(finish)
+    if (profile) {
+      const uv = coordinates ?? projectQuad(a, b, c, d)
+      for (const index of [0, 1, 3, 1, 2, 3]) {
+        const [u, v] = uv[index]
+        data.uv.push(u / profile.repeat, v / profile.repeat)
+      }
+    }
   }
 
   private instance(finish: Finish, matrix: Matrix4) {
@@ -70,20 +65,30 @@ export class ExteriorSurfaces {
 
   finish(environment: Texture) {
     const cube = new BoxGeometry()
+    cube.setAttribute('color', new Float32BufferAttribute(new Float32Array(cube.attributes.position.count * 3).fill(1), 3))
     this.geometries.add(cube)
     const material = (finish: Finish) => {
       let result = this.materials.get(finish)
       if (!result) {
-        result = new MeshStandardMaterial({ ...finishes[finish], side: DoubleSide, envMap: environment,
-          envMapIntensity: finish === 'glazing' ? 1.1 : 0.45 })
+        result = createExteriorMaterial(finish, environment)
         this.materials.set(finish, result)
       }
       return result
     }
-    for (const [finish, vertices] of this.faces) {
+    for (const [finish, { positions, uv }] of this.faces) {
       const geometry = new BufferGeometry()
-      geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+      geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
       geometry.computeVertexNormals()
+      if (uv.length) geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+      if (finish === 'limestone') {
+        const colours = new Float32Array(positions.length)
+        for (let i = 0; i < positions.length; i += 3) {
+          const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]]
+          const tone = 0.96 + 0.02 * Math.sin(x * 0.29 + z * 0.35) + 0.018 * Math.sin(y + z * 0.62)
+          colours.fill(tone, i, i + 3)
+        }
+        geometry.setAttribute('color', new Float32BufferAttribute(colours, 3))
+      }
       this.geometries.add(geometry)
       const mesh = new Mesh(geometry, material(finish))
       mesh.name = finish + ' surfaces'
@@ -101,6 +106,10 @@ export class ExteriorSurfaces {
     this.zone.userData.exteriorBoundaries = this.boundaries.finish()
     this.boxes.clear()
     this.faces.clear()
+  }
+
+  loadMaps(anisotropy: number, invalidate: () => void) {
+    return loadExteriorMaterials(this.materials, anisotropy, invalidate)
   }
 
   dispose() {

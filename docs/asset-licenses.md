@@ -75,7 +75,7 @@ This document records the sources, licences and usage permissions of third-party
 - Attribution: Not required
 - Modifications: None recorded
 - Local path: frontend/public/textures/materials/metal009/
-- Intended usage: NexTech metallic frames, shelves, display fixtures and architectural detailing
+- Intended usage: NexTech metallic frames, shelves, display fixtures and architectural detailing, plus MallVerse exterior canopy and trim with runtime champagne and bronze tints
 - Visual quality validation: Pending
 
 ## Asset 004 — Smartphone
@@ -283,6 +283,38 @@ This document records the sources, licences and usage permissions of third-party
 - Runtime presentation: Stationary A-pose with lowered upper arms and soles aligned to the showroom floor
 - Source-file modifications: None
 - Intended usage: Stationary NexTech character and future player foundation
+
+## Asset 012 — Limestone
+
+- Asset ID: MAT-EXT-LIMESTONE-001
+- Category: Architectural PBR material
+- Provider: GenPBR
+- Source: https://genpbr.com/materials/limestone
+- Licence: CC0, as stated on the individual material page for this library asset
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 15 December 2026
+- Resolution and format: 1024 × 1024 JPG per channel
+- Channels: Base colour, OpenGL normal and roughness
+- Local paths: `frontend/public/textures/materials/limestone/limestone-{albedo,normal,roughness}-1k.jpg`
+- Modifications: Converted the provider's three individual 1024 × 1024 WebP maps to JPG without resizing. The scene applies a warm tint, restrained normal strength and metre-based UVs at runtime.
+- Intended usage: Exterior stone bands, entrance piers and planters
+
+## Asset 013 — Granite Tile 03
+
+- Asset ID: MAT-EXT-GRANITE-001
+- Category: Architectural PBR material
+- Provider: Poly Haven
+- Creator: Charlotte Baglioni
+- Source: https://polyhaven.com/a/granite_tile_03
+- Licence: CC0 1.0 Universal
+- Provider licence: https://polyhaven.com/license
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Date acquired: 15 December 2026
+- Resolution and format: 1024 × 1024 JPG per channel
+- Channels: Base colour (`diff`), OpenGL normal (`nor_gl`) and roughness
+- Local paths: `frontend/public/textures/materials/granite-tile-03/granite_tile_03_{diff,nor_gl,rough}_1k.jpg`
+- Modifications: Original JPGs. The scene lifts the base colour in linear space and aligns the scanned joints with the existing paving courses.
+- Intended usage: MallVerse exterior plaza and vestibule paving
 
 ## Asset Management Rules
 

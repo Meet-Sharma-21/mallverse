@@ -34,7 +34,7 @@ function daylight() {
   return map
 }
 
-export function buildExterior() {
+export function buildExterior(anisotropy: number, invalidate: () => void) {
   const surfaces = new ExteriorSurfaces()
   const environment = daylight()
   buildFacade(surfaces)
@@ -55,9 +55,11 @@ export function buildExterior() {
   brand.name = 'MallVerse illuminated wordmark'
   brand.position.set(0, exteriorLayout.canopy.underside + 0.80, exteriorLayout.canopy.z[1] + 0.02)
   surfaces.zone.add(brand)
+  const releaseMaps = surfaces.loadMaps(anisotropy, invalidate)
   return {
     zone: surfaces.zone,
     dispose() {
+      releaseMaps()
       surfaces.dispose()
       geometry.dispose()
       material.dispose()

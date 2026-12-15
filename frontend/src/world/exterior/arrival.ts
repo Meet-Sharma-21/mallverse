@@ -1,3 +1,4 @@
+import { textureProfile } from './materials'
 import { exteriorLayout } from './layout'
 import { ExteriorSurfaces, type Point } from './surfaces'
 
@@ -72,11 +73,21 @@ export function buildArrival(scene: ExteriorSurfaces) {
           rim.push([x + end * half + Math.cos(a) * radius, 0, cz + Math.sin(a) * radius])
         }
       }
+      let travel = 0
+      const perimeter = rim.reduce((sum, p, i) => {
+        const q = rim[(i + 1) % rim.length]
+        return sum + Math.hypot(q[0] - p[0], q[2] - p[2])
+      }, 0)
+      const repeat = textureProfile('limestone')!.repeat
+      const scale = Math.round(perimeter / repeat) * repeat / perimeter
       for (const [i, p] of rim.entries()) {
         const q = rim[(i + 1) % rim.length]
         const top = (v: Point): Point => [v[0], 0.46, v[2]]
         const bed = (v: Point): Point => [x + (v[0] - x) * 0.95, 0.46, cz + (v[2] - cz) * 0.73]
-        scene.quad('limestone', p, q, top(q), top(p))
+        const next = travel + Math.hypot(q[0] - p[0], q[2] - p[2]) * scale
+        scene.quad('limestone', p, q, top(q), top(p), undefined,
+          [[travel, 0], [next, 0], [next, 0.46], [travel, 0.46]])
+        travel = next
         scene.quad('limestone', top(p), top(q), bed(q), bed(p))
         scene.quad('planting', bed(p), bed(q), [x, 0.57, cz], [x, 0.57, cz])
       }
