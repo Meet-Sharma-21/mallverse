@@ -13,10 +13,12 @@ function refreshShadows(lights: readonly DirectionalLight[]) {
   for (const light of lights) light.shadow.needsUpdate = true
 }
 
-export function PlayerCharacter({ asset, player, preview }: {
+export function PlayerCharacter({ asset, player, preview, roomName = 'NexTech', lightingName = 'NexTech lighting' }: {
   asset: CharacterAsset
   player: PlayerLocomotion
   preview?: LocomotionState
+  roomName?: string
+  lightingName?: string
 }) {
   const get = useThree(state => state.get)
   const invalidate = useThree(state => state.invalidate)
@@ -34,8 +36,8 @@ export function PlayerCharacter({ asset, player, preview }: {
     placement.rotation.y = player.transform.yaw
     placement.add(asset.model)
     // Attaching to the room includes the character in its close-up camera clearance.
-    const room = scene.getObjectByName('NexTech') ?? scene
-    const rig = scene.getObjectByName('NexTech lighting')
+    const room = scene.getObjectByName(roomName) ?? scene
+    const rig = scene.getObjectByName(lightingName)
     const lights = (rig?.children ?? []).filter(
       (object): object is DirectionalLight => object instanceof DirectionalLight && object.castShadow,
     )
@@ -57,7 +59,7 @@ export function PlayerCharacter({ asset, player, preview }: {
       refreshShadows(lights)
       invalidate()
     }
-  }, [asset, get, invalidate, player])
+  }, [asset, get, invalidate, player, roomName, lightingName])
 
   useLayoutEffect(() => {
     invalidate()

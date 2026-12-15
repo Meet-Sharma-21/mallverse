@@ -1,13 +1,32 @@
 import { Canvas, useThree } from '@react-three/fiber'
-import { Component, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { MathUtils, NeutralToneMapping, PerspectiveCamera, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createPlayerView } from '../../player/playerCamera'
+import { characterLayer, createPlayerLook, createPlayerView, type PlayerPerspective } from '../../player/playerCamera'
+import { PlayerCharacter } from '../../player/PlayerCharacter'
+import { PlayerMovementControls } from '../../player/PlayerMovementControls'
+import { PlayerTouchControls } from '../../player/PlayerTouchControls'
+import { nexTechCharacterUrl, useCharacterAsset } from '../../player/characterAsset'
+import { createPlayerLocomotion } from '../../player/playerLocomotion'
+import { ExteriorPlayerCamera } from './ExteriorPlayerCamera'
+import { exteriorLightingName, exteriorZoneName, readExteriorBoundaries } from './exteriorBoundaries'
 import { buildExterior } from './architecture'
 import { exteriorLayout } from './layout'
 import './exterior.css'
 
-type View = 'overview' | 'spawn'
+type Preview = 'overview' | 'spawn'
+type View = Preview | PlayerPerspective
+
+const labels = {
+  overview: 'Overview',
+  spawn: 'Spawn view',
+  'first-person': 'First Person',
+  'third-person': 'Third Person',
+} as const satisfies Record<View, string>
+
+function movementBounds(scene: Parameters<typeof readExteriorBoundaries>[0]) {
+  return readExteriorBoundaries(scene)?.player
+}
 
 function ExteriorFallback() {
   return <p role="status">The exterior preview requires WebGL 2.</p>
@@ -34,13 +53,14 @@ function ExteriorArchitecture() {
   return null
 }
 
-function ExteriorCamera({ view }: { view: View }) {
+function ExteriorCamera({ view }: { view: Preview }) {
   const get = useThree(state => state.get)
   const aspect = useThree(({ size }) => size.width / size.height)
 
   useLayoutEffect(() => {
     const { camera, gl, invalidate } = get()
     if (!(camera instanceof PerspectiveCamera) || !Number.isFinite(aspect) || aspect <= 0) return
+    camera.layers.disable(characterLayer)
     if (view === 'spawn') {
       const { spawn } = exteriorLayout
       const playerView = createPlayerView()
@@ -103,18 +123,44 @@ function ExteriorCamera({ view }: { view: View }) {
 
 export default function MallExterior() {
   const [view, setView] = useState<View>('overview')
+  const [player] = useState(() => createPlayerLocomotion(exteriorLayout.spawn))
+  const [look] = useState(() => createPlayerLook(exteriorLayout.spawn.yaw))
+  const touchControls = useRef<HTMLDivElement>(null)
+  const playable = view === 'first-person' || view === 'third-person'
+  const [visited, setVisited] = useState(false)
+  const character = useCharacterAsset(visited ? nexTechCharacterUrl : null)
+
+  useEffect(() => {
+    function switchPerspective(event: KeyboardEvent) {
+      if (event.code !== 'KeyV' || event.repeat || event.defaultPrevented || event.isComposing ||
+        event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input, select, textarea, button'))) return
+      setVisited(true)
+      setView(value => value === 'third-person' ? 'first-person' : 'third-person')
+    }
+    window.addEventListener('keydown', switchPerspective)
+    return () => window.removeEventListener('keydown', switchPerspective)
+  }, [])
 
   return (
     <section className="exterior-view" aria-labelledby="exterior-title">
       <div className="exterior-header">
         <h1 id="exterior-title">Mall Exterior</h1>
         <div className="exterior-views" role="group" aria-label="Exterior viewpoint">
-          <button type="button" aria-pressed={view === 'overview'} onClick={() => setView('overview')}>Overview</button>
-          <button type="button" aria-pressed={view === 'spawn'} onClick={() => setView('spawn')}>Spawn view</button>
+          {(Object.keys(labels) as View[]).map(mode => (
+            <button key={mode} type="button" aria-pressed={view === mode} onClick={event => {
+              setView(mode)
+              if (mode === 'first-person' || mode === 'third-person') {
+                setVisited(true)
+                if (event.detail > 0) event.currentTarget.blur()
+              }
+            }}>{labels[mode]}</button>
+          ))}
         </div>
       </div>
       <div className="exterior-stage" data-view={view} role="region"
-        aria-label={view === 'overview' ? 'Mall exterior overview' : 'Entrance viewed from the exterior spawn'}>
+        aria-label={playable ? 'Playable mall exterior' : view === 'overview' ? 'Mall exterior overview' : 'Entrance viewed from the exterior spawn'}>
         <ExteriorBoundary>
           <Canvas shadows="percentage" frameloop="demand" dpr={[1, 1.5]} camera={{ far: 2000 }}
             gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }} fallback={<ExteriorFallback />}>
@@ -125,19 +171,32 @@ export default function MallExterior() {
               <meshStandardMaterial color="#c1bcb1" roughness={1} />
             </mesh>
             <hemisphereLight args={['#e1ecf3', '#a29482', 1.15]} />
-            <directionalLight castShadow position={[-72, 100, 74]} intensity={2.25} color="#fff0da"
-              shadow-camera-left={-95} shadow-camera-right={95} shadow-camera-top={80} shadow-camera-bottom={-80}
-              shadow-camera-near={1} shadow-camera-far={250} shadow-mapSize={[2048, 2048]}
-              shadow-normalBias={0.06} shadow-bias={-0.0002} shadow-autoUpdate={false} shadow-needsUpdate />
+            <group name={exteriorLightingName}>
+              <directionalLight castShadow position={[-72, 100, 74]} intensity={2.25} color="#fff0da"
+                shadow-camera-left={-95} shadow-camera-right={95} shadow-camera-top={80} shadow-camera-bottom={-80}
+                shadow-camera-near={1} shadow-camera-far={250} shadow-mapSize={[2048, 2048]}
+                shadow-normalBias={0.06} shadow-bias={-0.0002} shadow-autoUpdate={false} shadow-needsUpdate />
+            </group>
             <ExteriorArchitecture />
-            <ExteriorCamera view={view} />
+            {playable ? <>
+              <PlayerMovementControls key={view} player={player} look={look} enabled perspective={view}
+                readBoundaries={movementBounds} touchControls={touchControls} />
+              <ExteriorPlayerCamera player={player.transform} look={look} perspective={view} />
+              {character?.asset && <PlayerCharacter asset={character.asset} player={player}
+                roomName={exteriorZoneName} lightingName={exteriorLightingName} />}
+            </> : <ExteriorCamera view={view} />}
           </Canvas>
         </ExteriorBoundary>
+        <PlayerTouchControls controlsRef={touchControls} enabled={playable} />
       </div>
       <div className="exterior-caption">
-        <p>{view === 'overview' ? 'Drag to orbit · Scroll or pinch to zoom' : 'Fixed eye-level view · Facing north'}</p>
+        {playable ? <p>Drag to look{view === 'third-person' && ' · Scroll or pinch to zoom'} · V switches perspective
+          <span className="zone-keyboard-help"> · WASD or arrows to move · Shift to sprint</span>
+          <span className="zone-touch-help"> · Use the joystick to move · Hold Sprint to run</span>
+        </p> : <p>{view === 'overview' ? 'Drag to orbit · Scroll or pinch to zoom' : 'Fixed eye-level view · Facing north'}</p>}
         <p>Architectural greybox · Inner entrance closed</p>
       </div>
+      {playable && character?.failed && <p role="status">Character unavailable. Movement and camera controls are active.</p>}
     </section>
   )
 }

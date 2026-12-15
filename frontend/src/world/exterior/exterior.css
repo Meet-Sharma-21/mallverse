@@ -53,3 +53,12 @@
 @media (max-width: 38rem) {
   .exterior-stage { height: clamp(18rem, 58svh, 32rem); }
 }
+
+.exterior-stage { position: relative; }
+.exterior-stage > .zone-touch-controls { height: auto; }
+.exterior-stage:is([data-view="first-person"], [data-view="third-person"]) canvas { cursor: grab; }
+.exterior-stage:is([data-view="first-person"], [data-view="third-person"]) canvas:active { cursor: grabbing; }
+.exterior-stage canvas:focus-visible { outline: 2px solid #e7c99f; outline-offset: -3px; }
+@media (any-pointer: coarse) and (orientation: landscape) and (max-height: 34rem) {
+  .exterior-stage:is([data-view="first-person"], [data-view="third-person"]) { height: clamp(12rem, 58svh, 18rem); }
+}

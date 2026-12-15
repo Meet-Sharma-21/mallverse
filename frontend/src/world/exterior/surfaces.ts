@@ -2,6 +2,7 @@ import {
   BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh,
   Matrix4, Mesh, MeshStandardMaterial, Quaternion, Texture, Vector3,
 } from 'three'
+import { createExteriorBoundaries, exteriorZoneName, type ExteriorSolid } from './exteriorBoundaries'
 
 const finishes = {
   limestone: { color: '#dfd2bc', roughness: 0.73 },
@@ -24,15 +25,17 @@ export type Point = readonly [x: number, y: number, z: number]
 /** Fixed architectural surfaces are batched by finish; repeated beams share one unit cube. */
 export class ExteriorSurfaces {
   readonly zone = new Group()
+  private boundaries = createExteriorBoundaries()
   private faces = new Map<Finish, number[]>()
   private boxes = new Map<Finish, Matrix4[]>()
   private materials = new Map<Finish, MeshStandardMaterial>()
   private geometries = new Set<BufferGeometry>()
   private instances: InstancedMesh[] = []
 
-  constructor() { this.zone.name = 'Mall Exterior' }
+  constructor() { this.zone.name = exteriorZoneName }
 
-  quad(finish: Finish, a: Point, b: Point, c: Point, d: Point) {
+  quad(finish: Finish, a: Point, b: Point, c: Point, d: Point, solid?: ExteriorSolid) {
+    if (solid) this.boundaries.quad(solid, a, b, c, d)
     let data = this.faces.get(finish)
     if (!data) this.faces.set(finish, data = [])
     data.push(...a, ...b, ...d, ...b, ...c, ...d)
@@ -44,17 +47,25 @@ export class ExteriorSurfaces {
     batch.push(matrix)
   }
 
-  box(finish: Finish, centre: Point, size: Point, yaw = 0) {
-    this.instance(finish, new Matrix4().makeRotationY(yaw).scale(new Vector3(...size)).setPosition(...centre))
+  box(finish: Finish, centre: Point, size: Point, yaw = 0, solid?: ExteriorSolid) {
+    const matrix = new Matrix4().makeRotationY(yaw).scale(new Vector3(...size)).setPosition(...centre)
+    this.instance(finish, matrix)
+    if (solid) this.boundaries.box(solid, matrix)
   }
 
-  beam(finish: Finish, a: Point, b: Point, width: number, depth = width) {
+  beam(finish: Finish, a: Point, b: Point, width: number, depth = width, solid?: ExteriorSolid) {
     const start = new Vector3(...a)
     const axis = new Vector3(...b).sub(start)
     const length = axis.length()
     const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis.normalize())
-    this.instance(finish, new Matrix4().compose(start.addScaledVector(axis, length / 2), rotation,
-      new Vector3(width, length, depth)))
+    const matrix = new Matrix4().compose(start.addScaledVector(axis, length / 2), rotation,
+      new Vector3(width, length, depth))
+    this.instance(finish, matrix)
+    if (solid) this.boundaries.box(solid, matrix, solid === 'support' ? Math.ceil(length / 0.6) : 1)
+  }
+
+  planterBounds(x: number, z: number, half: number, radius: number) {
+    this.boundaries.planter(x, z, half, radius)
   }
 
   finish(environment: Texture) {
@@ -87,6 +98,7 @@ export class ExteriorSurfaces {
       this.instances.push(mesh)
       this.zone.add(mesh)
     }
+    this.zone.userData.exteriorBoundaries = this.boundaries.finish()
     this.boxes.clear()
     this.faces.clear()
   }

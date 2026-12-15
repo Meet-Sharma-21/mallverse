@@ -1,4 +1,5 @@
 import { exteriorLayout, exteriorOutline, type PlanPoint } from './layout'
+import type { ExteriorSolid } from './exteriorBoundaries'
 import { ExteriorSurfaces, type Finish, type Point } from './surfaces'
 
 /** The glass line stays inside the planning envelope. The ribbon edges return to the glazing. */
@@ -19,7 +20,7 @@ export function buildFacade(scene: ExteriorSurfaces) {
     const south = z > building.z[1] - 4
     const glassInset = 0.82
     const strip = (finish: Finish, a: number, b: number, c: number, d: number, inner: number, outer: number,
-      hallHalfWidth = 0) => {
+      hallHalfWidth = 0, solid?: ExteriorSolid) => {
       const bottomA = ringPoint(i, a, inner), bottomB = ringPoint(j, b, inner)
       const topA = ringPoint(i, d, outer), topB = ringPoint(j, c, outer)
       if (hallHalfWidth > 0 && south) {
@@ -32,12 +33,12 @@ export function buildFacade(scene: ExteriorSurfaces) {
             p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t,
           ]
           const low = lerp(bottomA, bottomB), high = lerp(topA, topB)
-          if (start < end) scene.quad(finish, low, bottomB, topB, high)
-          else scene.quad(finish, bottomA, low, high, topA)
+          if (start < end) scene.quad(finish, low, bottomB, topB, high, solid)
+          else scene.quad(finish, bottomA, low, high, topA, solid)
           return
         }
       }
-      scene.quad(finish, bottomA, bottomB, topB, topA)
+      scene.quad(finish, bottomA, bottomB, topB, topA, solid)
     }
     for (const [level, elevation] of building.levels.entries()) {
       const bottom = Math.max(elevation, floor), top = building.levels[level + 1] ?? building.roof
@@ -45,18 +46,18 @@ export function buildFacade(scene: ExteriorSurfaces) {
       const rake = (u: number) => south && !portal ? 0.10 + 0.22 * Math.exp(-((u / 36) ** 2)) : 0.12
       const bottomInset = glassInset + 0.15
       const point = (n: number) => ringPoint(n, top, glassInset - rake(outline[n][0]))
-      scene.quad('glazing', ringPoint(i, bottom, bottomInset), ringPoint(j, bottom, bottomInset), point(j), point(i))
+      scene.quad('glazing', ringPoint(i, bottom, bottomInset), ringPoint(j, bottom, bottomInset), point(j), point(i), level === 0 ? 'facade' : undefined)
       scene.quad('frame', point(i), point(j), ringPoint(j, top, bottomInset), ringPoint(i, top, bottomInset))
       const mullionBottom = z === entrance.outerZ && Math.abs(x) <= entrance.x[1] ? Math.max(bottom, entrance.height) : bottom
       const cap = point(i)
       scene.beam('frame', ringPoint(i, mullionBottom, bottomInset - 0.04),
-        ringPoint(i, top, glassInset - rake(x) - 0.04), 0.115)
+        ringPoint(i, top, glassInset - rake(x) - 0.04), 0.115, 0.115, level === 0 ? 'facade' : undefined)
       if (south && Math.abs(x) < 16) {
-        scene.beam('bronze', ringPoint(i, mullionBottom, bottomInset - 0.08), [cap[0], cap[1], cap[2] + 0.08], 0.085)
+        scene.beam('bronze', ringPoint(i, mullionBottom, bottomInset - 0.08), [cap[0], cap[1], cap[2] + 0.08], 0.085, 0.085, level === 0 ? 'facade' : undefined)
       }
     }
-    strip('limestone', floor, floor, floor + 0.32, floor + 0.32, 0.1, 0.1)
-    strip('bronze', floor + 0.32, floor + 0.32, floor + 0.32, floor + 0.32, 0.1, glassInset)
+    strip('limestone', floor, floor, floor + 0.32, floor + 0.32, 0.1, 0.1, 0, 'facade')
+    strip('bronze', floor + 0.32, floor + 0.32, floor + 0.32, floor + 0.32, 0.1, glassInset, 0, 'facade')
     for (const [index, datum] of building.levels.entries()) {
       if (index === 0) continue
       // Each successive ribbon crests further from the portal. Straight flanks return to the slab datums.
@@ -69,7 +70,7 @@ export function buildFacade(scene: ExteriorSurfaces) {
       // The ribbons terminate at the tall central glass hall.
       const hall = pierCentre((a + b) / (2 * building.roof))
       const depth = 0.06 + 0.07 * (index % 2)
-      strip('copper', a - 0.6, b - 0.6, b - 0.44, a - 0.44, glassInset, depth, hall)
+      strip('copper', a - 0.6, b - 0.6, b - 0.44, a - 0.44, glassInset, depth, hall, 'facade')
       strip('bronze', a - 0.44, b - 0.44, b - 0.28, a - 0.28, depth, 0, hall)
       strip('limestone', a - 0.28, b - 0.28, b + 0.53, a + 0.53, 0, depth, hall)
       strip('roof', a + 0.53, b + 0.53, b + 0.59, a + 0.59, depth, glassInset, hall)
@@ -91,7 +92,7 @@ export function buildFacade(scene: ExteriorSurfaces) {
         const p = ringPoint(i, 0, 0.46), q = ringPoint(j, 0, 0.46)
         const cx = p[0] + (q[0] - p[0]) * fraction, cz = p[2] + (q[2] - p[2]) * fraction
         scene.box('bronze', [cx, building.roof / 2, cz], [0.13, building.roof - 0.7, 0.5],
-          -Math.atan2(q[2] - p[2], q[0] - p[0]) + 0.3)
+          -Math.atan2(q[2] - p[2], q[0] - p[0]) + 0.3, 'facade')
       }
     }
   }
@@ -106,9 +107,9 @@ export function buildFacade(scene: ExteriorSurfaces) {
     }
     for (let i = 0; i < 32; i++) {
       const a = i / 32, b = (i + 1) / 32
-      scene.quad('limestone', cheek(a, -1, 0), cheek(a, 1, 0), cheek(b, 1, 0), cheek(b, -1, 0))
-      scene.quad('bronze', cheek(a, -1, 0), cheek(b, -1, 0), cheek(b, -1, 0.56), cheek(a, -1, 0.56))
-      scene.quad('copper', cheek(a, 1, 0), cheek(b, 1, 0), cheek(b, 1, 0.62), cheek(a, 1, 0.62))
+      scene.quad('limestone', cheek(a, -1, 0), cheek(a, 1, 0), cheek(b, 1, 0), cheek(b, -1, 0), 'pier')
+      scene.quad('bronze', cheek(a, -1, 0), cheek(b, -1, 0), cheek(b, -1, 0.56), cheek(a, -1, 0.56), 'pier')
+      scene.quad('copper', cheek(a, 1, 0), cheek(b, 1, 0), cheek(b, 1, 0.62), cheek(a, 1, 0.62), 'pier')
     }
   }
 

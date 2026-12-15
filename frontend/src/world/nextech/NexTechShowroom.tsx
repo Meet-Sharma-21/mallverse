@@ -13,6 +13,7 @@ import { ShowroomProducts } from './ShowroomProducts'
 import { ShowroomCamera, type ShowroomCameraMode, type ShowroomViewSnapshot } from './ShowroomCamera'
 import { ShowroomMovement } from './ShowroomMovement'
 import { createPlayerLocomotion } from '../../player/playerLocomotion'
+import { PlayerTouchControls } from '../../player/PlayerTouchControls'
 import { PlayerCharacter } from '../../player/PlayerCharacter'
 import { nexTechCharacterUrl, useCharacterAsset } from '../../player/characterAsset'
 import type { LocomotionState } from '../../player/characterAnimation'
@@ -254,13 +255,7 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
               perspective={perspective} player={player.transform} look={look} reducedMotion={reducedMotion}
               restoredView={restoredView} onMode={setMode} onArrival={onArrival} onUnavailable={onUnavailable} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
-          <div ref={touchControls} className="zone-touch-controls" data-player-touch-controls
-            role="group" aria-label="Touch movement controls" hidden={!movementEnabled}>
-            <div className="zone-joystick" aria-hidden="true">
-              <span className="zone-joystick-thumb">Move</span>
-            </div>
-            <button className="zone-sprint" type="button" aria-label="Hold to sprint">Sprint</button>
-          </div>
+          <PlayerTouchControls controlsRef={touchControls} enabled={movementEnabled} />
           {canSelect && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
           {fading && <div className="zone-inspection-fade" aria-hidden="true" />}
         </div>

@@ -86,9 +86,10 @@ async function loadCharacter(url: string, signal: AbortSignal): Promise<Characte
 
 // The showroom view owns one rig. Its canvas can unmount for inspection without
 // losing the pose or reloading assets. Leaving the view releases the whole rig.
-export function useCharacterAsset(url: string) {
+export function useCharacterAsset(url: string | null) {
   const [state, setState] = useState<{ url: string; asset: CharacterAsset | null; failed: boolean } | null>(null)
   useEffect(() => {
+    if (!url) return
     const controller = new AbortController()
     let character: CharacterAsset | undefined
     // Strict Mode discards its first mount before the queued load starts.
