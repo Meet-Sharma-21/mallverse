@@ -1,0 +1,55 @@
+.exterior-view { max-width: 84rem; margin: auto; }
+.exterior-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin: 1.5rem 0 1.2rem;
+}
+.exterior-header h1 {
+  margin: 0;
+  font: 400 clamp(2.1rem, 4.4vw, 4rem)/1.1 Georgia, serif;
+  letter-spacing: -0.045em;
+}
+.exterior-views { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.exterior-views button {
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid #55534e;
+  border-radius: 0.5rem;
+  color: #f3ede4;
+  background: #202120;
+  font: inherit;
+  cursor: pointer;
+}
+.exterior-views button[aria-pressed="true"] {
+  border-color: #a68a64;
+  color: #f4e1c4;
+  background: #342c22;
+}
+.exterior-views button:focus-visible { outline: 2px solid #e7c99f; outline-offset: 3px; }
+.exterior-stage {
+  height: clamp(18rem, 68svh, 48rem);
+  overflow: hidden;
+  border: 1px solid #55534e;
+  border-radius: 0.65rem;
+  background: #303639;
+}
+.exterior-stage > div { height: 100%; }
+.exterior-stage[data-view="overview"] canvas { cursor: grab; }
+.exterior-stage[data-view="overview"] canvas:active { cursor: grabbing; }
+.exterior-stage p { margin: 1rem; }
+.exterior-caption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin-top: 0.65rem;
+  color: #c3beb7;
+  font-size: 0.9rem;
+}
+.exterior-caption p { margin: 0; }
+@media (max-width: 38rem) {
+  .exterior-stage { height: clamp(18rem, 58svh, 32rem); }
+}

@@ -6,11 +6,12 @@ import { premiumPreviewMode, previewProduct } from './products/premiumPreview'
 import './App.css'
 
 const NexTechShowroom = lazy(() => import('./world/nextech/NexTechShowroom'))
+const MallExterior = lazy(() => import('./world/exterior/MallExterior'))
 const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
 
 export default function App() {
-  const [view, setView] = useState<'showroom' | 'product'>('showroom')
+  const [view, setView] = useState<'showroom' | 'product' | 'exterior'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [usePremium, setUsePremium] = useState(true)
   const collection = useMemo(() => isPreview && usePremium
@@ -21,10 +22,11 @@ export default function App() {
         <div><span>Mall</span>Verse</div>
         <nav aria-label="Experience">
           <button aria-pressed={view === 'showroom'} onClick={() => setView('showroom')}>NexTech Showroom</button>
+          <button aria-pressed={view === 'exterior'} onClick={() => setView('exterior')}>Mall Exterior</button>
           <button aria-pressed={view === 'product'} onClick={() => setView('product')}>Product Experience</button>
         </nav>
       </header>
-      {isPreview && (
+      {isPreview && view !== 'exterior' && (
         <label className="product-picker">
           Local collection
           <select value={usePremium ? 'premium' : 'original'}
@@ -35,8 +37,12 @@ export default function App() {
         </label>
       )}
       {view === 'showroom' ? (
-        <Suspense fallback={<p role="status">Loading NexTech Showroom…</p>}>
+        <Suspense key="showroom" fallback={<p role="status">Loading NexTech Showroom…</p>}>
           <NexTechShowroom products={collection} />
+        </Suspense>
+      ) : view === 'exterior' ? (
+        <Suspense key="exterior" fallback={<p role="status">Loading Mall Exterior…</p>}>
+          <MallExterior />
         </Suspense>
       ) : (
         <>
