@@ -330,6 +330,17 @@ All three assets below are from Poly Haven and are licensed under CC0 1.0 Univer
 | VEG-EXT-FERN-001 | [Fern 02](https://polyhaven.com/a/fern_02), Rico Cilliers and Rob Tuytel | `frontend/public/models/vegetation/fern.glb` | Selected source variants A and D, reduced each to 260 triangles and combined the source colour and opacity into one shared 512 × 512 cutout. |
 | VEG-EXT-GROUNDCOVER-001 | [Shrub 01](https://polyhaven.com/a/shrub_01), Rico Cilliers | `frontend/public/models/vegetation/flowering-groundcover.glb` | Reduced the source plant strip to 390 triangles and combined the source colour and opacity into a 512 × 512 cutout. |
 
+## Asset 017 — Exterior daylight sky
+
+- Asset ID: ENV-EXT-DAYLIGHT-001
+- Source: [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Greg Zaal and Jarod Guest, Poly Haven
+- Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), verified against the [provider licence](https://polyhaven.com/license)
+- Source format: 2048 × 1024 Radiance HDR panorama
+- Local path: `frontend/public/textures/environment/kloofendal-daylight-1k.hdr` and `frontend/public/textures/environment/kloofendal-sky-1k.jpg`
+- Preparation: Averaged 2 × 2 pixels in linear light to 1024 × 512, rotated the panorama around the vertical axis to place the sun southwest, limited peak solar radiance to avoid duplicating the directional light, and blended the lower hemisphere into a neutral ground reflection.
+- Derivatives: The JPEG contains the tone-mapped sky with a seven-degree horizon haze blend. The HDR includes a static linear-light capture of the existing roads, skyline, vegetation and paving from (0, 5.2, 57.5) under the same sky. The mall shell and character were excluded from the reflection bake. Both files are 1024 × 512.
+- Use: Visible exterior sky and a shared, prefiltered daylight environment for exterior materials.
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.

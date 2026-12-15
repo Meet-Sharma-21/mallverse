@@ -1,10 +1,11 @@
 import {
   BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh,
-  Matrix4, Mesh, Quaternion, Vector3, type MeshStandardMaterial, type Texture,
+  Matrix4, Mesh, Quaternion, Vector3, type MeshStandardMaterial,
 } from 'three'
 import { createExteriorBoundaries, exteriorZoneName, type ExteriorSolid } from './exteriorBoundaries'
 
 import { createExteriorMaterial, loadExteriorMaterials, textureProfile, type Finish } from './materials'
+import { createPavingOcclusion } from './plazaOcclusion'
 import { projectQuad, type SurfaceUV } from './surfaceUV'
 
 export type Point = readonly [x: number, y: number, z: number]
@@ -67,14 +68,14 @@ export class ExteriorSurfaces {
     this.boundaries.planter(x, z, half, radius)
   }
 
-  finish(environment: Texture) {
+  finish() {
     const cube = new BoxGeometry()
     cube.setAttribute('color', new Float32BufferAttribute(new Float32Array(cube.attributes.position.count * 3).fill(1), 3))
     this.geometries.add(cube)
     const material = (finish: Finish) => {
       let result = this.materials.get(finish)
       if (!result) {
-        result = createExteriorMaterial(finish, environment)
+        result = createExteriorMaterial(finish)
         this.materials.set(finish, result)
       }
       return result
@@ -103,11 +104,16 @@ export class ExteriorSurfaces {
       const mesh = new InstancedMesh(cube, material(finish), matrices.length)
       matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix))
       mesh.name = finish + ' details'
-      mesh.castShadow = mesh.receiveShadow = true
+      // Flush paving and inlays receive contact and sun shadows. Casting them
+      // back onto the same plane introduces self-shadow patterns at grazing angles.
+      mesh.castShadow = finish !== 'paving' && finish !== 'inlay'
+      mesh.receiveShadow = true
       this.instances.push(mesh)
       this.zone.add(mesh)
     }
     const boundaries = this.boundaries.finish()
+    const paving = this.materials.get('paving')
+    if (paving) paving.aoMap = createPavingOcclusion(boundaries.player)
     this.zone.userData.exteriorBoundaries = boundaries
     this.boxes.clear()
     this.faces.clear()
@@ -121,6 +127,7 @@ export class ExteriorSurfaces {
   dispose() {
     for (const instance of this.instances) instance.dispose()
     for (const geometry of this.geometries) geometry.dispose()
+    this.materials.get('paving')?.aoMap?.dispose()
     for (const material of this.materials.values()) material.dispose()
   }
 }

@@ -2,6 +2,7 @@ import {
   DoubleSide, LinearFilter, LinearMipmapLinearFilter, MeshPhysicalMaterial, MeshStandardMaterial,
   NoColorSpace, RepeatWrapping, ShaderChunk, SRGBColorSpace, TextureLoader, Vector2, type Texture,
 } from 'three'
+import { pavingMapBounds } from './plazaOcclusion'
 import { exteriorLayout } from './layout'
 
 const finishes = {
@@ -9,13 +10,13 @@ const finishes = {
   reveal: { color: '#46423e', roughness: 0.72 },
   bronze: { color: '#d4af85', metalness: 0.85, roughness: 0.45 },
   copper: { color: '#92745c', metalness: 0.67, roughness: 0.52 },
-  glazing: { color: '#355057', metalness: 0, roughness: 0.22 },
+  glazing: { color: '#30454a', metalness: 0, roughness: 0.11 },
   frame: { color: '#49565b', metalness: 0.58, roughness: 0.47 },
   roof: { color: '#a49e92', roughness: 0.8 },
   paving: { color: '#c4b9a7', roughness: 0.94 },
   inlay: { color: '#9b8e7b', roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 },
   planting: { color: '#514b38', roughness: 1 },
-  light: { color: '#ffedce', emissive: '#ffdaa0', emissiveIntensity: 0.72 },
+  light: { color: '#ebe3d8', emissive: '#ffebc8', emissiveIntensity: 0.9 },
 } as const
 
 export type Finish = keyof typeof finishes
@@ -60,20 +61,19 @@ export function textureProfile(finish: Finish) {
   return profiles[finish]
 }
 
-export function createExteriorMaterial(finish: Finish, environment: Texture) {
-  const parameters = { ...finishes[finish], side: DoubleSide, envMap: environment, envMapIntensity: 0.48 }
+export function createExteriorMaterial(finish: Finish) {
+  const parameters = { ...finishes[finish], side: DoubleSide }
   if (finish === 'glazing') {
     // Reflective dielectric over an opaque tinted backing. Keep unfinished
     // rooms concealed and use the existing filtered daylight environment.
-    return new MeshPhysicalMaterial({ ...parameters, envMapIntensity: 1.35, ior: 1.48,
-      clearcoat: 0.72, clearcoatRoughness: 0.14 })
+    return new MeshPhysicalMaterial({ ...parameters, ior: 1.48,
+      clearcoat: 0.85, clearcoatRoughness: 0.075 })
   }
   const material = new MeshStandardMaterial(parameters)
   const profile = textureProfile(finish)
   if (!profile) return material
 
   material.normalScale = new Vector2().setScalar(profile.normalStrength)
-  material.envMapIntensity = profile.set === 'metal' ? 0.8 : 0.44
   material.vertexColors = finish === 'limestone'
   material.onBeforeCompile = shader => {
     // Part sizes are encoded by the shared unit cube's instance matrix. Stone
@@ -100,8 +100,15 @@ export function createExteriorMaterial(finish: Finish, environment: Texture) {
         ${paving}
       #endif
     `
+    const { x, z, width, depth } = pavingMapBounds
+    const contactUv = finish === 'paving' ? `
+      #ifdef USE_AOMAP
+        vec2 plan = (instanceMatrix * vec4(position, 1.0)).xz;
+        vAoMapUv = (plan - vec2(${x.toFixed(1)}, ${z.toFixed(1)})) / vec2(${width.toFixed(1)}, ${depth.toFixed(1)});
+      #endif
+    ` : ''
     shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>',
-      instanceUv + ShaderChunk.uv_vertex.replace(/\b(?:NORMALMAP|ROUGHNESSMAP|METALNESSMAP|MAP)_UV\b/g, 'surfaceUv'))
+      instanceUv + ShaderChunk.uv_vertex.replace(/\b(?:NORMALMAP|ROUGHNESSMAP|METALNESSMAP|MAP)_UV\b/g, 'surfaceUv') + contactUv)
     // Lift the scanned granite's dark base in linear space while keeping its
     // original mineral contrast. The material tint supplies the warm palette.
     const gain = (profile.colourGain ?? 1).toFixed(2)

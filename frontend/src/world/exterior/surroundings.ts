@@ -294,7 +294,7 @@ export function buildSurroundings() {
   const materials: Record<Surface, MeshStandardMaterial> = {
     hardscape: new MeshStandardMaterial({ roughness: 0.84 }),
     road: new MeshStandardMaterial({ roughness: 0.96 }),
-    light: new MeshStandardMaterial({ emissive: '#ffe5ba', emissiveIntensity: 0.45, roughness: 0.32 }),
+    light: new MeshStandardMaterial({ emissive: '#ffecd6', emissiveIntensity: 0.65, roughness: 0.32 }),
   }
   materials.road.onBeforeCompile = shader => {
     shader.vertexShader = 'varying vec2 vStreet;\n' + shader.vertexShader.replace('#include <begin_vertex>',

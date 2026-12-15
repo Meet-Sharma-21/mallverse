@@ -1,4 +1,4 @@
-import { CanvasTexture, EquirectangularReflectionMapping, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
+import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
 import { buildArrival } from './arrival'
 import { buildFacade } from './facade'
 import { exteriorLayout } from './layout'
@@ -15,36 +15,14 @@ function canvas(width: number, height: number) {
   return ctx
 }
 
-// A fixed daylight horizon for the curtain wall and metals. Three filters it once per renderer.
-function daylight() {
-  const ctx = canvas(512, 256)
-  const sky = ctx.createLinearGradient(0, 0, 0, 256)
-  for (const [stop, color] of [
-    [0, '#789cb4'], [0.36, '#b2cbd4'], [0.47, '#f9ecdb'], [0.51, '#d3c7b0'],
-    [0.53, '#616e69'], [0.58, '#555e59'], [0.72, '#b2a896'], [1, '#a39889'],
-  ] as const) sky.addColorStop(stop, color)
-  ctx.fillStyle = sky
-  ctx.fillRect(0, 0, 512, 256)
-  const sun = ctx.createRadialGradient(195, 96, 2, 195, 96, 94)
-  sun.addColorStop(0, '#fff9eb')
-  sun.addColorStop(1, '#fff9eb00')
-  ctx.fillStyle = sun
-  ctx.fillRect(0, 0, 512, 256)
-  const map = new CanvasTexture(ctx.canvas)
-  map.mapping = EquirectangularReflectionMapping
-  map.colorSpace = SRGBColorSpace
-  return map
-}
-
 export function buildExterior(anisotropy: number, invalidate: () => void, refreshShadows: () => void) {
   const surfaces = new ExteriorSurfaces()
-  const environment = daylight()
   buildFacade(surfaces)
   const beds = buildArrival(surfaces)
-  const { camera } = surfaces.finish(environment)
+  const { camera } = surfaces.finish()
 
   const ctx = canvas(1024, 160)
-  ctx.fillStyle = '#fff1d9'
+  ctx.fillStyle = '#fff4e2'
   ctx.font = '108px Georgia, serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -52,7 +30,7 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
   const map = new CanvasTexture(ctx.canvas)
   map.colorSpace = SRGBColorSpace
   const geometry = new PlaneGeometry(12.8, 2)
-  const material = new MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false })
+  const material = new MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: true })
   const brand = new Mesh(geometry, material)
   brand.name = 'MallVerse illuminated wordmark'
   brand.position.set(0, exteriorLayout.canopy.underside + 0.80, exteriorLayout.canopy.z[1] + 0.02)
@@ -74,7 +52,6 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
       geometry.dispose()
       material.dispose()
       map.dispose()
-      environment.dispose()
     },
   }
 }

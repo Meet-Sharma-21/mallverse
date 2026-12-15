@@ -10,6 +10,7 @@ import { nexTechCharacterUrl, useCharacterAsset } from '../../player/characterAs
 import { createPlayerLocomotion } from '../../player/playerLocomotion'
 import { ExteriorPlayerCamera } from './ExteriorPlayerCamera'
 import { exteriorLightingName, exteriorZoneName, readExteriorBoundaries } from './exteriorBoundaries'
+import { loadExteriorDaylight, sunlightPosition } from './daylight'
 import { buildExterior } from './architecture'
 import { exteriorLayout } from './layout'
 import './exterior.css'
@@ -46,9 +47,11 @@ function ExteriorArchitecture() {
       const sun = scene.getObjectByName(exteriorLightingName)?.children.find(light => light instanceof DirectionalLight)
       if (sun instanceof DirectionalLight) sun.shadow.needsUpdate = true
     })
+    const releaseDaylight = loadExteriorDaylight(scene, gl, invalidate)
     scene.add(zone)
     invalidate()
     return () => {
+      releaseDaylight()
       scene.remove(zone)
       dispose()
     }
@@ -166,19 +169,19 @@ export default function MallExterior() {
         aria-label={playable ? 'Playable mall exterior' : view === 'overview' ? 'Mall exterior overview' : 'Entrance viewed from the exterior spawn'}>
         <ExteriorBoundary>
           <Canvas shadows="percentage" frameloop="demand" dpr={[1, 1.5]} camera={{ far: 2000 }}
-            gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }} fallback={<ExteriorFallback />}>
-            <color attach="background" args={['#d6d8d4']} />
-            <fog attach="fog" args={['#d6d8d4', 320, 800]} />
+            gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1.04 }} fallback={<ExteriorFallback />}>
+            <color attach="background" args={['#b7c5d2']} />
+            <fog attach="fog" args={['#b7c5d2', 180, 680]} />
             <mesh rotation-x={-Math.PI / 2} position-y={-0.25} receiveShadow>
               <planeGeometry args={[2400, 2400]} />
               <meshStandardMaterial color="#c1bcb1" roughness={1} />
             </mesh>
-            <hemisphereLight args={['#e1ecf3', '#a29482', 1.15]} />
+            <hemisphereLight args={['#dfebf4', '#ae9e8b', 0.55]} />
             <group name={exteriorLightingName}>
-              <directionalLight castShadow position={[-72, 100, 74]} intensity={2.25} color="#fff0da"
-                shadow-camera-left={-95} shadow-camera-right={95} shadow-camera-top={80} shadow-camera-bottom={-80}
-                shadow-camera-near={1} shadow-camera-far={250} shadow-mapSize={[2048, 2048]}
-                shadow-normalBias={0.06} shadow-bias={-0.0002} shadow-autoUpdate={false} shadow-needsUpdate />
+              <directionalLight castShadow position={sunlightPosition} intensity={2.65} color="#fff1df"
+                shadow-camera-left={-80} shadow-camera-right={103} shadow-camera-top={77} shadow-camera-bottom={-80}
+                shadow-camera-near={46} shadow-camera-far={235} shadow-mapSize={[2048, 2048]}
+                shadow-radius={1.15} shadow-normalBias={0.065} shadow-bias={-0.00034} shadow-autoUpdate={false} shadow-needsUpdate />
             </group>
             <ExteriorArchitecture />
             {playable ? <>
