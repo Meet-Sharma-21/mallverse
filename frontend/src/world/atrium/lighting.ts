@@ -1,7 +1,7 @@
 import {
   CubeTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, SRGBColorSpace,
 } from 'three'
-import { atriumFountainFootprint, atriumLayout, storefronts, transport } from './layout'
+import { atriumFountainFootprint, atriumLandscapingPlacements, atriumLayout, storefronts, transport } from './layout'
 
 const { building, opening, arrival } = atriumLayout
 
@@ -135,6 +135,27 @@ export function createAtriumPlanLighting() {
             ao = Math.min(ao, 1 - 0.50 * Math.exp(-dPilaster / 0.45))
           }
         }
+      }
+
+      // Ground-floor architectural planters & ornamental tree canopy contact occlusion
+      for (const planter of atriumLandscapingPlacements) {
+        if (planter.level !== 0) continue
+        const dx = x - planter.center[0]
+        const dz = z - planter.center[2]
+        let dist: number
+        if (planter.style === 'arrival-cylinder') {
+          dist = Math.max(0, Math.hypot(dx, dz) - planter.footprint[0] * 0.48)
+        } else {
+          const c = Math.cos(-planter.yaw)
+          const s = Math.sin(-planter.yaw)
+          const lx = dx * c - dz * s
+          const lz = dx * s + dz * c
+          const hx = planter.footprint[0] * 0.48
+          const hz = planter.footprint[1] * 0.48
+          dist = Math.hypot(Math.max(0, Math.abs(lx) - hx), Math.max(0, Math.abs(lz) - hz))
+        }
+        const canopySoft = planter.style === 'courtyard-octagon' ? 0.16 * Math.exp(-dist / 1.35) : 0.08 * Math.exp(-dist / 0.85)
+        ao = Math.min(ao, 1 - (0.50 * Math.exp(-dist / 0.28) + canopySoft))
       }
 
       // 3. Warm retail showcase & arrival cove floor spill

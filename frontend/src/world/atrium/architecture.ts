@@ -5,6 +5,7 @@ import {
 import { atriumLayout, storefronts, transport } from './layout'
 import { buildFloorPattern } from './floorPattern'
 import { buildFountain } from './fountain'
+import { buildLandscaping } from './landscaping'
 import { createAtriumPlanLighting } from './lighting'
 import { createAtriumMaterial, loadAtriumMaterials, type Finish } from './materials'
 import type { GeometryShape } from './surfaceUV'
@@ -14,7 +15,7 @@ type Point2 = readonly [number, number]
 type Shape = 'box' | 'column'
 type Build = ReturnType<typeof createBatches>
 
-function createBatches() {
+function createBatches(anisotropy: number, onReady: () => void) {
   const group = new Group()
   group.name = 'Grand Atrium architecture'
   const geometry = { box: new BoxGeometry(), column: new CylinderGeometry(0.46, 0.5, 1, 20) }
@@ -27,6 +28,11 @@ function createBatches() {
   const planLighting = createAtriumPlanLighting()
   const floorPattern = buildFloorPattern(planLighting, materials)
   const fountain = buildFountain(planLighting, materials)
+  const notifyReady = () => {
+    floorPattern.markReflectionDirty()
+    onReady()
+  }
+  const landscaping = buildLandscaping(planLighting, materials, anisotropy, notifyReady)
 
   function material(finish: Finish, shape: GeometryShape) {
     const key = `${finish}:${shape}`
@@ -76,7 +82,7 @@ function createBatches() {
       }
     },
     finish() {
-      group.add(floorPattern.group, fountain.group)
+      group.add(floorPattern.group, fountain.group, landscaping.group)
       for (const [key, { shape, finish, transforms }] of instances) {
         const mesh = new InstancedMesh(geometry[shape], material(finish, shape), transforms.length)
         transforms.forEach((transform, index) => mesh.setMatrixAt(index, transform))
@@ -99,13 +105,14 @@ function createBatches() {
         group.add(mesh)
       }
     },
-    loadMaterials: (anisotropy: number, onReady: () => void) => loadAtriumMaterials(materials, anisotropy, () => {
+    loadMaterials: (matAnisotropy: number, onMatReady: () => void) => loadAtriumMaterials(materials, matAnisotropy, () => {
       floorPattern.markReflectionDirty()
-      onReady()
+      onMatReady()
     }),
     markReflectionDirty: () => floorPattern.markReflectionDirty(),
     updateFountain: fountain.update,
     dispose() {
+      landscaping.dispose()
       fountain.dispose()
       floorPattern.dispose()
       planLighting.dispose()
@@ -448,7 +455,7 @@ function addGround(scene: Build) {
 }
 
 export function buildAtrium(anisotropy = 1, onReady: () => void = () => {}) {
-  const scene = createBatches()
+  const scene = createBatches(anisotropy, onReady)
   addGround(scene)
   addArrival(scene)
   addFrontages(scene)

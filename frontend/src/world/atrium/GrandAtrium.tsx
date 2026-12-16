@@ -45,26 +45,30 @@ function Architecture({ animateWater }: { animateWater: boolean }) {
 
   useLayoutEffect(() => {
     const { scene, gl, invalidate } = get()
+    let mounted = true
     const anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1
     const previousBackground = scene.background
     const sky = createAtriumSky()
     scene.background = sky
     const env = createAtriumEnvironment(gl, scene, invalidate)
-    const { group, markReflectionDirty, updateFountain, dispose } = buildAtrium(anisotropy, () => {
+    let markDirty: (() => void) | null = null
+    const refreshScene = () => {
+      if (!mounted) return
+      gl.shadowMap.needsUpdate = true
       env.capture()
-      markReflectionDirty()
+      markDirty?.()
       invalidate()
-    })
+    }
+    const { group, markReflectionDirty, updateFountain, dispose } = buildAtrium(anisotropy, refreshScene)
+    markDirty = markReflectionDirty
     updateWaterRef.current = updateFountain
     updateFountain(elapsedRef.current)
     const signs = createAtriumSigns()
     if (signs) group.add(signs.mesh)
     scene.add(group)
-    gl.shadowMap.needsUpdate = true
-    env.capture()
-    markReflectionDirty()
-    invalidate()
+    refreshScene()
     return () => {
+      mounted = false
       updateWaterRef.current = null
       group.removeFromParent()
       signs?.dispose()

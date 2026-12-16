@@ -389,6 +389,81 @@ All three assets below are from Poly Haven and are licensed under CC0 1.0 Univer
 - Local path: `frontend/public/textures/materials/marble008/`
 - Intended usage: Grand Atrium decorative floor borders, concentric medallion rings, and central fountain stepped outer plinth
 
+## Asset 020 — Pachira Aquatica 01 (Braided Indoor Ornamental Tree)
+
+- Asset ID: VEG-ATR-TREE-001
+- Asset name: Pachira Aquatica 01
+- Category: Botanical 3D Model
+- Provider: Poly Haven
+- Creators: Rob Tuytel (scanning), Rico Cilliers (modeling)
+- Source: https://polyhaven.com/a/pachira_aquatica_01
+- Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), verified against the [provider licence](https://polyhaven.com/license)
+- Date acquired: 16 December 2026
+- Source format: Official 1K glTF + `.bin` + JPG textures + 1K PNG leaf alpha (`5,207,212` bytes / `4.97 MiB`)
+- Local path: `frontend/public/models/vegetation/pachira-atrium.glb` (`2,876,388` bytes)
+- Preparation: Retained all 4 botanical variants (`a`–`d`) grounded at `(0, 0, 0)`, combined leaf diffuse + alpha with RGB edge dilation (`1024 × 1024` RGBA PNG) to eliminate mip edge fringes, resized bark/normal/ARM maps to `512 × 512` JPG, and applied border-locked `meshoptimizer` simplification (`76,914 -> 47,688` triangles shared across all 4 variants using one shared bark texture set and one shared leaf texture set with zero duplicate textures).
+- Intended usage: Grand Atrium ground-floor courtyard ornamental trees (composed with braided trunk base and natural-scale multi-tier foliage leaders).
+
+## Asset 021 — Potted Plant 01 (Woody-Stem Broadleaf Specimen)
+
+- Asset ID: VEG-ATR-SPECIMEN-001
+- Asset name: Potted Plant 01
+- Category: Botanical 3D Model
+- Provider: Poly Haven
+- Creator: Rico Cilliers
+- Source: https://polyhaven.com/a/potted_plant_01
+- Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), verified against the [provider licence](https://polyhaven.com/license)
+- Date acquired: 16 December 2026
+- Source format: Official 1K glTF + `.bin` + JPG textures + 1K PNG leaf alpha (`6,415,793` bytes / `6.12 MiB`)
+- Local path: `frontend/public/models/vegetation/specimen-plant.glb` (`2,520,076` bytes)
+- Preparation: Removed terracotta pot (`5,440` tris) and high-poly pot pebbles (`56,878` tris), shifted remaining woody stem and scalloped foliage so roots seat cleanly below `Y = 0` planter soil, combined leaf diffuse + alpha with RGB edge dilation (`1024 × 1024` RGBA PNG), resized stem/normal/roughness maps to `512 × 512` JPG, and applied border-locked `meshoptimizer` simplification (`113,908` plant tris `-> 17,976` tris).
+- Intended usage: Arrival-threshold pedestal specimen planters and Level 2 upper concourse focal planters.
+
+## Asset 022 — Calathea Orbifolia 01 (Broad Ribbed Foliage)
+
+- Asset ID: VEG-ATR-FOLIAGE-001
+- Asset name: Calathea Orbifolia 01
+- Category: Botanical 3D Model
+- Provider: Poly Haven
+- Creators: Rob Tuytel (scanning), Rico Cilliers (modeling)
+- Source: https://polyhaven.com/a/calathea_orbifolia_01
+- Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), verified against the [provider licence](https://polyhaven.com/license)
+- Date acquired: 16 December 2026
+- Source format: Official 1K glTF + `.bin` + JPG textures + 1K PNG alpha (`1,933,491` bytes / `1.84 MiB`)
+- Local path: `frontend/public/models/vegetation/calathea-atrium.glb` (`2,028,092` bytes)
+- Preparation: Kept all 5 natural foliage clumps losslessly (`16,688` triangles), grounded stem bases slightly below `Y = 0` soil level, combined diffuse + alpha with RGB edge dilation (`1024 × 1024` RGBA PNG), and resized normal/ARM maps to `512 × 512` JPG under one shared material.
+- Intended usage: Ground fountain-perimeter low planters, courtyard tree underplanting, and upper-floor balcony planters.
+
+## Asset 023 — Anthurium Botany 01 (Glossy Broad Tropical Foliage)
+
+- Asset ID: VEG-ATR-FOLIAGE-002
+- Asset name: Anthurium Botany 01
+- Category: Botanical 3D Model
+- Provider: Poly Haven
+- Creators: Rob Tuytel (scanning), Rico Cilliers (modeling)
+- Source: https://polyhaven.com/a/anthurium_botany_01
+- Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), verified against the [provider licence](https://polyhaven.com/license)
+- Date acquired: 16 December 2026
+- Source format: Official 1K glTF + `.bin` + JPG textures + 1K PNG alpha (`3,285,901` bytes / `3.13 MiB`)
+- Local path: `frontend/public/models/vegetation/anthurium-atrium.glb` (`2,262,348` bytes)
+- Preparation: Selected 4 sculptural clumps (`a`–`d`), grounded below `Y = 0` soil level, applied conservative border-locked `meshoptimizer` simplification (`50,784 -> 25,600` triangles), combined diffuse + alpha (`1024 × 1024` RGBA PNG), and resized normal/ARM maps to `512 × 512` JPG under one shared material.
+- Intended usage: Ground concourse pier-edge planters and Level 1–3 balcony trough arrangements.
+
+## Asset 024 — Potted Plant 02 (Variegated Heart-Leaf Plant)
+
+- Asset ID: VEG-ATR-FOLIAGE-003
+- Asset name: Potted Plant 02
+- Category: Botanical 3D Model
+- Provider: Poly Haven
+- Creator: Rico Cilliers
+- Source: https://polyhaven.com/a/potted_plant_02
+- Licence: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), verified against the [provider licence](https://polyhaven.com/license)
+- Date acquired: 16 December 2026
+- Source format: Official 1K glTF + `.bin` + JPG textures + 1K PNG leaf alpha (`2,735,521` bytes / `2.61 MiB`)
+- Local path: `frontend/public/models/vegetation/variegated-plant.glb` (`2,270,040` bytes)
+- Preparation: Removed terracotta pot (`5,184` tris) and photogrammetry dirt mesh (`53,930` tris), centered and grounded petiole stems below `Y = 0` for planter soil insertion (`10,692` tris `-> 6,200` tris via conservative border-locked simplification), combined diffuse + alpha with RGB edge dilation (`1024 × 1024` RGBA PNG), and resized normal/roughness maps to `512 × 512` JPG.
+- Intended usage: Ground fountain-perimeter contrast accents, pier-edge planters, and Level 2/3 balcony planters.
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.
