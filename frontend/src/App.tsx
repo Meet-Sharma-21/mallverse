@@ -7,11 +7,12 @@ import './App.css'
 
 const NexTechShowroom = lazy(() => import('./world/nextech/NexTechShowroom'))
 const MallExterior = lazy(() => import('./world/exterior/MallExterior'))
+const GrandAtrium = lazy(() => import('./world/atrium/GrandAtrium'))
 const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
 
 export default function App() {
-  const [view, setView] = useState<'showroom' | 'product' | 'exterior'>('showroom')
+  const [view, setView] = useState<'showroom' | 'product' | 'exterior' | 'atrium'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [usePremium, setUsePremium] = useState(true)
   const collection = useMemo(() => isPreview && usePremium
@@ -23,10 +24,11 @@ export default function App() {
         <nav aria-label="Experience">
           <button aria-pressed={view === 'showroom'} onClick={() => setView('showroom')}>NexTech Showroom</button>
           <button aria-pressed={view === 'exterior'} onClick={() => setView('exterior')}>Mall Exterior</button>
+          <button aria-pressed={view === 'atrium'} onClick={() => setView('atrium')}>Grand Atrium</button>
           <button aria-pressed={view === 'product'} onClick={() => setView('product')}>Product Experience</button>
         </nav>
       </header>
-      {isPreview && view !== 'exterior' && (
+      {isPreview && (view === 'showroom' || view === 'product') && (
         <label className="product-picker">
           Local collection
           <select value={usePremium ? 'premium' : 'original'}
@@ -43,6 +45,10 @@ export default function App() {
       ) : view === 'exterior' ? (
         <Suspense key="exterior" fallback={<p role="status">Loading Mall Exterior…</p>}>
           <MallExterior />
+        </Suspense>
+      ) : view === 'atrium' ? (
+        <Suspense key="atrium" fallback={<p role="status">Loading Grand Atrium…</p>}>
+          <GrandAtrium />
         </Suspense>
       ) : (
         <>

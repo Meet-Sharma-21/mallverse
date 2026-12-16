@@ -1,0 +1,44 @@
+.atrium-view { max-width: 84rem; margin: auto; }
+.atrium-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.8rem;
+  margin: 1.5rem 0 1.2rem;
+}
+.atrium-header h1 {
+  margin: 0;
+  font: 400 clamp(2.1rem, 4.4vw, 4rem)/1.1 Georgia, serif;
+  letter-spacing: -0.045em;
+}
+.atrium-viewpoints { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.atrium-viewpoints button {
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid #55534e;
+  border-radius: 0.5rem;
+  color: #f3ede4;
+  background: #202120;
+  font: inherit;
+  cursor: pointer;
+}
+.atrium-viewpoints button[aria-pressed="true"] {
+  border-color: #a68a64;
+  color: #f4e1c4;
+  background: #342c22;
+}
+.atrium-viewpoints button:focus-visible { outline: 2px solid #e7c99f; outline-offset: 3px; }
+.atrium-stage {
+  height: clamp(18rem, 68svh, 48rem);
+  overflow: hidden;
+  border: 1px solid #55534e;
+  border-radius: 0.65rem;
+  background: #303639;
+}
+.atrium-stage p { margin: 1rem; }
+.atrium-caption { margin: 0.65rem 0 0; color: #c3beb7; font-size: 0.9rem; }
+
+@media (max-width: 38rem) {
+  .atrium-stage { height: clamp(18rem, 56svh, 32rem); }
+}
