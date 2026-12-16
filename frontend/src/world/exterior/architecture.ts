@@ -1,5 +1,6 @@
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three'
 import { buildArrival } from './arrival'
+import { buildEntranceDoors } from './entranceDoors'
 import { buildFacade } from './facade'
 import { exteriorLayout } from './layout'
 import { ExteriorSurfaces } from './surfaces'
@@ -19,7 +20,10 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
   const surfaces = new ExteriorSurfaces()
   buildFacade(surfaces)
   const beds = buildArrival(surfaces)
-  const { camera } = surfaces.finish()
+  const boundaries = surfaces.finish()
+  const doors = buildEntranceDoors(boundaries, invalidate, refreshShadows)
+  surfaces.zone.add(doors.group)
+  surfaces.zone.userData.entranceDoors = doors
 
   const ctx = canvas(1024, 160)
   ctx.fillStyle = '#fff4e2'
@@ -38,13 +42,15 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
   const surroundings = buildSurroundings()
   surfaces.zone.add(surroundings.group)
   const releaseMaps = surfaces.loadMaps(anisotropy, invalidate)
-  const vegetation = mountExteriorVegetation(surfaces.zone, beds, camera, () => {
+  const vegetation = mountExteriorVegetation(surfaces.zone, beds, boundaries.camera, () => {
     refreshShadows()
     invalidate()
   })
   return {
     zone: surfaces.zone,
+    doors,
     dispose() {
+      doors.dispose()
       surroundings.dispose()
       vegetation.dispose()
       releaseMaps()

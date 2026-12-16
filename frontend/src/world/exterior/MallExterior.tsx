@@ -1,4 +1,4 @@
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { DirectionalLight, MathUtils, NeutralToneMapping, PerspectiveCamera, Vector3 } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
@@ -39,23 +39,28 @@ class ExteriorBoundary extends Component<{ children: ReactNode }> {
   render() { return this.state.failed ? <ExteriorFallback /> : this.props.children }
 }
 
-function ExteriorArchitecture() {
+function ExteriorArchitecture({ player }: { player: ReturnType<typeof createPlayerLocomotion> }) {
+  const activeDoors = useRef<ReturnType<typeof buildExterior>['doors'] | null>(null)
   const get = useThree(state => state.get)
   useLayoutEffect(() => {
     const { scene, gl, invalidate } = get()
-    const { zone, dispose } = buildExterior(Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1, invalidate, () => {
+    const { zone, doors, dispose } = buildExterior(Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1, invalidate, () => {
       const sun = scene.getObjectByName(exteriorLightingName)?.children.find(light => light instanceof DirectionalLight)
       if (sun instanceof DirectionalLight) sun.shadow.needsUpdate = true
     })
     const releaseDaylight = loadExteriorDaylight(scene, gl, invalidate)
     scene.add(zone)
+    activeDoors.current = doors
     invalidate()
     return () => {
+      activeDoors.current = null
       releaseDaylight()
       scene.remove(zone)
       dispose()
     }
   }, [get])
+  // Mounted before movement, so this -3 callback updates the live bounds first.
+  useFrame((_, delta) => activeDoors.current?.update(player.transform, delta), -3)
   return null
 }
 
@@ -183,7 +188,7 @@ export default function MallExterior() {
                 shadow-camera-near={46} shadow-camera-far={235} shadow-mapSize={[2048, 2048]}
                 shadow-radius={1.15} shadow-normalBias={0.065} shadow-bias={-0.00034} shadow-autoUpdate={false} shadow-needsUpdate />
             </group>
-            <ExteriorArchitecture />
+            <ExteriorArchitecture player={player} />
             {playable ? <>
               <PlayerMovementControls key={view} player={player} look={look} enabled perspective={view}
                 readBoundaries={movementBounds} touchControls={touchControls} />

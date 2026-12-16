@@ -29,12 +29,15 @@ export function ExteriorPlayerCamera({ player, look, perspective }: {
     const bounds = readExteriorBoundaries(scene)?.camera ?? []
     const zone = scene.getObjectByName(exteriorZoneName)
     let vegetationLoaded = zone?.userData.vegetationLoaded === true
+    let doorRevision = zone?.userData.entranceDoors?.revision
     const clearance = createCameraClearance()
     const follow = followPlayer(camera, new Vector3(), player, perspective, look,
       perspective === 'third-person' ? {
         refresh: () => {
           const next = zone?.userData.vegetationLoaded === true
-          const changed = next !== vegetationLoaded
+          const nextDoorRevision = zone?.userData.entranceDoors?.revision
+          const changed = next !== vegetationLoaded || nextDoorRevision !== doorRevision
+          doorRevision = nextDoorRevision
           vegetationLoaded = next
           return changed
         },

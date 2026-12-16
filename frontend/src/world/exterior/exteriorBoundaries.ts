@@ -4,7 +4,7 @@ import { exteriorLayout } from './layout'
 import type { Point } from './surfaces'
 
 export type ExteriorSolid = 'facade' | 'pier' | 'jamb' | 'divider' | 'closure' |
-  'support' | 'planter' | 'seating' | 'canopy' | 'bench' | 'bollard' | 'path-light' | 'waste-bin' | 'wayfinding'
+  'support' | 'planter' | 'seating' | 'canopy' | 'bench' | 'bollard' | 'path-light' | 'waste-bin' | 'wayfinding' | 'door'
 
 export const exteriorZoneName = 'Mall Exterior'
 export const exteriorLightingName = 'Exterior lighting'
