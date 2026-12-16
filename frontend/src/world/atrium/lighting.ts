@@ -1,7 +1,7 @@
 import {
   CubeTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, SRGBColorSpace,
 } from 'three'
-import { atriumFountainFootprint, atriumLandscapingPlacements, atriumLayout, storefronts, transport } from './layout'
+import { atriumFountainFootprint, atriumFurniturePlacements, atriumLandscapingPlacements, atriumLayout, storefronts, transport } from './layout'
 
 const { building, opening, arrival } = atriumLayout
 
@@ -156,6 +156,29 @@ export function createAtriumPlanLighting() {
         }
         const canopySoft = planter.style === 'courtyard-octagon' ? 0.16 * Math.exp(-dist / 1.35) : 0.08 * Math.exp(-dist / 0.85)
         ao = Math.min(ao, 1 - (0.50 * Math.exp(-dist / 0.28) + canopySoft))
+      }
+
+      // Ground-floor luxury furniture under-base soft ambient shadow & leg contact shading
+      for (const item of atriumFurniturePlacements) {
+        if (item.level !== 0) continue
+        const dx = x - item.center[0]
+        const dz = z - item.center[2]
+        let dist: number
+        if (item.style === 'marble-coffee-table' || item.style === 'marble-side-table') {
+          const baseR = item.style === 'marble-coffee-table' ? 0.28 : 0.19
+          dist = Math.max(0, Math.hypot(dx, dz) - baseR)
+        } else {
+          const c = Math.cos(-item.yaw)
+          const s = Math.sin(-item.yaw)
+          const lx = dx * c - dz * s
+          const lz = dx * s + dz * c
+          const hx = item.dimensions[0] * 0.42
+          const hz = item.dimensions[1] * 0.40
+          dist = Math.hypot(Math.max(0, Math.abs(lx) - hx), Math.max(0, Math.abs(lz) - hz))
+        }
+        const strength = item.style === 'curved-sofa' ? 0.34 : item.style === 'marble-side-table' ? 0.36 : 0.30
+        const decay = item.style === 'curved-sofa' ? 0.45 : 0.35
+        ao = Math.min(ao, 1 - strength * Math.exp(-dist / decay))
       }
 
       // 3. Warm retail showcase & arrival cove floor spill

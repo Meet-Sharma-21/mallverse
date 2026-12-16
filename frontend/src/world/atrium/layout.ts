@@ -153,3 +153,154 @@ export const atriumLandscapingPlacements: readonly PlanterPlacement[] = [
 ] as const
 
 export const atriumGroundObstacleFootprints = atriumLandscapingPlacements.filter(p => p.level === 0)
+
+export type FurnitureStyle =
+  | 'curved-sofa'
+  | 'designer-bench'
+  | 'lounge-chair'
+  | 'marble-coffee-table'
+  | 'marble-side-table'
+
+export type FurniturePlacement = Readonly<{
+  id: string
+  style: FurnitureStyle
+  level: 0 | 1 | 2 | 3
+  center: readonly [number, number, number]
+  yaw: number
+  /** Outer bounding width along local X, depth along local Z, and overall height (metres). */
+  dimensions: readonly [number, number, number]
+  /** Seated cushion height in metres for benches/sofas/chairs (0 for tables). */
+  seatHeight: number
+  /** Padded half-extents [hx, hz] and circular fallback radius for future player collision. */
+  collisionHalfExtents: readonly [number, number]
+  collisionRadius: number
+}>
+
+export const atriumFurniturePlacements: readonly FurniturePlacement[] = [
+  // 4 curved fountain-side sofas concentric around the central fountain (~1.6 m outside r=10.27 m medallion).
+  ...([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz], i) => {
+    const x = sx * 10.6
+    const z = sz * 6.6
+    return {
+      id: `fountain-sofa-${i + 1}`,
+      style: 'curved-sofa' as const,
+      level: 0 as const,
+      center: [x, 0, z] as const,
+      yaw: Math.atan2(-x, -z),
+      dimensions: [2.95, 0.94, 0.78] as const,
+      seatHeight: 0.44,
+      collisionHalfExtents: [1.60, 0.62] as const,
+      collisionRadius: 1.66,
+    }
+  }),
+  // 4 ground-floor designer benches: 2 flanking the E/W courtyard promenade + 2 on South concourse.
+  ...([-1, 1] as const).map((sx, i) => ({
+    id: `ground-bench-promenade-${i + 1}`,
+    style: 'designer-bench' as const,
+    level: 0 as const,
+    center: [sx * 16.8, 0, 0] as const,
+    yaw: sx > 0 ? -Math.PI / 2 : Math.PI / 2,
+    dimensions: [2.10, 0.62, 0.45] as const,
+    seatHeight: 0.45,
+    collisionHalfExtents: [1.15, 0.42] as const,
+    collisionRadius: 1.22,
+  })),
+  ...([-1, 1] as const).map((sx, i) => ({
+    id: `ground-bench-south-${i + 1}`,
+    style: 'designer-bench' as const,
+    level: 0 as const,
+    center: [sx * 15.2, 0, 20.6] as const,
+    yaw: Math.PI,
+    dimensions: [2.10, 0.62, 0.45] as const,
+    seatHeight: 0.45,
+    collisionHalfExtents: [1.15, 0.42] as const,
+    collisionRadius: 1.22,
+  })),
+  // 2 paired North concourse lounge zones (4 armchairs + 4 marble tables), clear of doorways and columns.
+  ...([-1, 1] as const).flatMap((sx, zoneIdx) => {
+    const cx = sx * 9.6
+    const cz = -20.2
+    return [
+      {
+        id: `lounge-chair-${zoneIdx * 2 + 1}`,
+        style: 'lounge-chair' as const,
+        level: 0 as const,
+        center: [cx - 1.25, 0, cz] as const,
+        yaw: 0.44,
+        dimensions: [0.86, 0.88, 0.80] as const,
+        seatHeight: 0.43,
+        collisionHalfExtents: [0.54, 0.54] as const,
+        collisionRadius: 0.60,
+      },
+      {
+        id: `lounge-chair-${zoneIdx * 2 + 2}`,
+        style: 'lounge-chair' as const,
+        level: 0 as const,
+        center: [cx + 1.25, 0, cz] as const,
+        yaw: -0.44,
+        dimensions: [0.86, 0.88, 0.80] as const,
+        seatHeight: 0.43,
+        collisionHalfExtents: [0.54, 0.54] as const,
+        collisionRadius: 0.60,
+      },
+      {
+        id: `lounge-coffee-table-${zoneIdx + 1}`,
+        style: 'marble-coffee-table' as const,
+        level: 0 as const,
+        center: [cx, 0, cz + 0.48] as const,
+        yaw: 0,
+        dimensions: [0.84, 0.84, 0.40] as const,
+        seatHeight: 0,
+        collisionHalfExtents: [0.50, 0.50] as const,
+        collisionRadius: 0.52,
+      },
+      {
+        id: `lounge-side-table-${zoneIdx + 1}`,
+        style: 'marble-side-table' as const,
+        level: 0 as const,
+        center: [cx + sx * 1.98, 0, cz - 0.14] as const,
+        yaw: 0,
+        dimensions: [0.48, 0.48, 0.54] as const,
+        seatHeight: 0,
+        collisionHalfExtents: [0.34, 0.34] as const,
+        collisionRadius: 0.36,
+      },
+    ]
+  }),
+  // 12 upper-floor designer benches staggered cleanly between balcony planters (1.01 m behind Z = +-17.78 balustrades).
+  ...([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz], i) => ({
+    id: `l1-bench-${i + 1}`,
+    style: 'designer-bench' as const,
+    level: 1 as const,
+    center: [sx * 3.2, atriumLayout.building.levels[1], sz * 19.10] as const,
+    yaw: sz > 0 ? Math.PI : 0,
+    dimensions: [2.10, 0.62, 0.45] as const,
+    seatHeight: 0.45,
+    collisionHalfExtents: [1.15, 0.42] as const,
+    collisionRadius: 1.22,
+  })),
+  ...([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz], i) => ({
+    id: `l2-bench-${i + 1}`,
+    style: 'designer-bench' as const,
+    level: 2 as const,
+    center: [sx * 7.4, atriumLayout.building.levels[2], sz * 19.10] as const,
+    yaw: sz > 0 ? Math.PI : 0,
+    dimensions: [2.10, 0.62, 0.45] as const,
+    seatHeight: 0.45,
+    collisionHalfExtents: [1.15, 0.42] as const,
+    collisionRadius: 1.22,
+  })),
+  ...([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz], i) => ({
+    id: `l3-bench-${i + 1}`,
+    style: 'designer-bench' as const,
+    level: 3 as const,
+    center: [sx * 13.2, atriumLayout.building.levels[3], sz * 19.10] as const,
+    yaw: sz > 0 ? Math.PI : 0,
+    dimensions: [2.10, 0.62, 0.45] as const,
+    seatHeight: 0.45,
+    collisionHalfExtents: [1.15, 0.42] as const,
+    collisionRadius: 1.22,
+  })),
+] as const
+
+export const atriumGroundFurnitureFootprints = atriumFurniturePlacements.filter(f => f.level === 0)

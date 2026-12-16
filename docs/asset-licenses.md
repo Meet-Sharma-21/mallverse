@@ -464,6 +464,60 @@ All three assets below are from Poly Haven and are licensed under CC0 1.0 Univer
 - Preparation: Removed terracotta pot (`5,184` tris) and photogrammetry dirt mesh (`53,930` tris), centered and grounded petiole stems below `Y = 0` for planter soil insertion (`10,692` tris `-> 6,200` tris via conservative border-locked simplification), combined diffuse + alpha with RGB edge dilation (`1024 × 1024` RGBA PNG), and resized normal/roughness maps to `512 × 512` JPG.
 - Intended usage: Ground fountain-perimeter contrast accents, pier-edge planters, and Level 2/3 balcony planters.
 
+## Asset 025 — Woven Upholstery Textile (`Fabric036`)
+
+- Asset ID: MAT-ATR-FABRIC-001
+- Asset name: Fabric036
+- Category: Furniture PBR Material
+- Provider: ambientCG
+- Source: https://ambientcg.com/view?id=Fabric036
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Provider licence: https://docs.ambientcg.com/license/
+- Date acquired: 16 December 2026
+- Source format: Official 1K-JPG zip archive (`9,644,900` bytes; PBRProcedural)
+- Retained texture maps: Color (`Fabric036_1K-JPG_Color.jpg`, `1024 × 1024`, `628,346` B), NormalGL (`Fabric036_512-JPG_NormalGL.jpg`, `512 × 512`, `165,383` B), Roughness (`Fabric036_512-JPG_Roughness.jpg`, `512 × 512`, `117,802` B)
+- Excluded archive files: AmbientOcclusion, Displacement, NormalDX, `.blend`, `.mtlx`, `.tres`, `.usdc`, preview PNG
+- Modifications: Resized NormalGL and Roughness maps from 1K to 512 × 512 JPG (`sips`, quality 86) for unified memory efficiency; runtime shader applies metric 0.35 m upholstery weave tiling, matte roughness calibration (`0.78–0.94`), subtle cloth sheen, and warm-ivory tint calibration.
+- Local path: `frontend/public/textures/materials/fabric036/`
+- Intended usage: Grand Atrium curved fountain-side sofas and lounge armchair upholstered cushions.
+
+## Asset 026 — Fine-Grain Satin Leather (`Leather033A`)
+
+- Asset ID: MAT-ATR-LEATHER-001
+- Asset name: Leather033A
+- Category: Furniture PBR Material
+- Provider: ambientCG
+- Source: https://ambientcg.com/view?id=Leather033A
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Provider licence: https://docs.ambientcg.com/license/
+- Date acquired: 16 December 2026
+- Source format: Official 1K-JPG zip archive (`7,520,216` bytes; PBRApproximated)
+- Retained texture maps: Color (`Leather033A_1K-JPG_Color.jpg`, `1024 × 1024`, `1,589,493` B), NormalGL (`Leather033A_512-JPG_NormalGL.jpg`, `512 × 512`, `48,345` B), Roughness (`Leather033A_512-JPG_Roughness.jpg`, `512 × 512`, `101,324` B)
+- Excluded archive files: Displacement, NormalDX, `.blend`, `.mtlx`, `.tres`, `.usdc`, preview PNG
+- Modifications: Resized NormalGL and Roughness maps to 512 × 512 JPG (`sips`, quality 86); runtime shader applies metric 0.45 m grain tiling, warm cognac tonal lift, and non-plastic satin roughness calibration (`0.44–0.62`).
+- Local path: `frontend/public/textures/materials/leather033a/`
+- Intended usage: Grand Atrium designer benches, lounge armchair lumbar/arm wraps, and curved sofa accent cushions.
+
+## Asset 027 — Smooth Walnut Hardwood (`Wood067`)
+
+- Asset ID: MAT-ATR-WOOD-001
+- Asset name: Wood067
+- Category: Furniture PBR Material
+- Provider: ambientCG
+- Source: https://ambientcg.com/view?id=Wood067
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Provider licence: https://docs.ambientcg.com/license/
+- Date acquired: 16 December 2026
+- Source format: Official 1K-JPG zip archive (`5,723,285` bytes; PBRApproximated)
+- Retained texture maps: Color (`Wood067_512-JPG_Color.jpg`, `512 × 512`, `105,721` B), NormalGL (`Wood067_512-JPG_NormalGL.jpg`, `512 × 512`, `19,700` B), Roughness (`Wood067_512-JPG_Roughness.jpg`, `512 × 512`, `47,133` B)
+- Excluded archive files: Displacement, NormalDX, `.blend`, `.mtlx`, `.tres`, `.usdc`, preview PNG
+- Modifications: Resized Color, NormalGL, and Roughness maps to 512 × 512 JPG (`sips`, quality 86) for bounded memory usage; runtime UV generator aligns horizontal U grain along curved sofa shells, molded chair cradles, and chamfered bench aprons with satin finish calibration (`roughness 0.34–0.46`).
+- Local path: `frontend/public/textures/materials/wood067/`
+- Intended usage: Grand Atrium curved sofa outer shells, bench structural aprons, and sculptural lounge armchair wood cradles.
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.

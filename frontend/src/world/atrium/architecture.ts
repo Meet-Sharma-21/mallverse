@@ -5,6 +5,7 @@ import {
 import { atriumLayout, storefronts, transport } from './layout'
 import { buildFloorPattern } from './floorPattern'
 import { buildFountain } from './fountain'
+import { buildFurniture } from './furniture'
 import { buildLandscaping } from './landscaping'
 import { createAtriumPlanLighting } from './lighting'
 import { createAtriumMaterial, loadAtriumMaterials, type Finish } from './materials'
@@ -32,6 +33,7 @@ function createBatches(anisotropy: number, onReady: () => void) {
     floorPattern.markReflectionDirty()
     onReady()
   }
+  const furniture = buildFurniture(planLighting, materials, anisotropy, notifyReady)
   const landscaping = buildLandscaping(planLighting, materials, anisotropy, notifyReady)
 
   function material(finish: Finish, shape: GeometryShape) {
@@ -82,7 +84,7 @@ function createBatches(anisotropy: number, onReady: () => void) {
       }
     },
     finish() {
-      group.add(floorPattern.group, fountain.group, landscaping.group)
+      group.add(floorPattern.group, fountain.group, furniture.group, landscaping.group)
       for (const [key, { shape, finish, transforms }] of instances) {
         const mesh = new InstancedMesh(geometry[shape], material(finish, shape), transforms.length)
         transforms.forEach((transform, index) => mesh.setMatrixAt(index, transform))
@@ -112,6 +114,7 @@ function createBatches(anisotropy: number, onReady: () => void) {
     markReflectionDirty: () => floorPattern.markReflectionDirty(),
     updateFountain: fountain.update,
     dispose() {
+      furniture.dispose()
       landscaping.dispose()
       fountain.dispose()
       floorPattern.dispose()
