@@ -1,9 +1,24 @@
-import { Canvas, useThree } from '@react-three/fiber'
-import { Component, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import {
+  Component, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode,
+} from 'react'
 import { MathUtils, NeutralToneMapping, PerspectiveCamera } from 'three'
 import { buildAtrium } from './architecture'
+import { createAtriumEnvironment } from './environment'
+import { createAtriumSky } from './lighting'
 import { createAtriumSigns } from './signage'
 import './atrium.css'
+
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+function subscribeMotion(listener: () => void) {
+  motionPreference.addEventListener('change', listener)
+  return () => motionPreference.removeEventListener('change', listener)
+}
+
+function subscribeVisibility(listener: () => void) {
+  document.addEventListener('visibilitychange', listener)
+  return () => document.removeEventListener('visibilitychange', listener)
+}
 
 const viewpoints = {
   overview: { label: 'Overview', position: [14, 21.7, 15.7], target: [-4, 12.0, -4], fov: 66, shift: 0 },
@@ -23,22 +38,54 @@ class AtriumBoundary extends Component<{ children: ReactNode }> {
   render() { return this.state.failed ? <AtriumFallback /> : this.props.children }
 }
 
-function Architecture() {
+function Architecture({ animateWater }: { animateWater: boolean }) {
   const get = useThree(state => state.get)
+  const updateWaterRef = useRef<((elapsed: number) => void) | null>(null)
+  const elapsedRef = useRef(0.4)
+
   useLayoutEffect(() => {
     const { scene, gl, invalidate } = get()
-    const { group, dispose } = buildAtrium()
+    const anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1
+    const previousBackground = scene.background
+    const sky = createAtriumSky()
+    scene.background = sky
+    const env = createAtriumEnvironment(gl, scene, invalidate)
+    const { group, markReflectionDirty, updateFountain, dispose } = buildAtrium(anisotropy, () => {
+      env.capture()
+      markReflectionDirty()
+      invalidate()
+    })
+    updateWaterRef.current = updateFountain
+    updateFountain(elapsedRef.current)
     const signs = createAtriumSigns()
     if (signs) group.add(signs.mesh)
     scene.add(group)
     gl.shadowMap.needsUpdate = true
+    env.capture()
+    markReflectionDirty()
     invalidate()
     return () => {
+      updateWaterRef.current = null
       group.removeFromParent()
       signs?.dispose()
       dispose()
+      env.dispose()
+      scene.background = previousBackground
+      sky.dispose()
     }
   }, [get])
+
+  useEffect(() => {
+    if (animateWater) get().invalidate()
+  }, [animateWater, get])
+
+  useFrame(({ invalidate }, delta) => {
+    if (!animateWater || !updateWaterRef.current) return
+    elapsedRef.current += Math.min(0.05, Math.max(0, delta))
+    updateWaterRef.current(elapsedRef.current)
+    invalidate()
+  })
+
   return null
 }
 
@@ -67,6 +114,10 @@ function ViewCamera({ view }: { view: Viewpoint }) {
 
 export default function GrandAtrium() {
   const [view, setView] = useState<Viewpoint>('overview')
+  const reducedMotion = useSyncExternalStore(subscribeMotion, () => motionPreference.matches)
+  const visible = useSyncExternalStore(subscribeVisibility, () => document.visibilityState === 'visible')
+  const animateWater = !reducedMotion && visible
+
   return (
     <section className="atrium-view" aria-labelledby="atrium-title">
       <header className="atrium-header">
@@ -83,14 +134,13 @@ export default function GrandAtrium() {
         <AtriumBoundary>
           <Canvas shadows={{ enabled: true, autoUpdate: false }} frameloop="demand" dpr={[1, 1.5]} camera={{ near: 0.12, far: 220 }}
             gl={{ toneMapping: NeutralToneMapping }} fallback={<AtriumFallback />}>
-            <color attach="background" args={['#d9e5eb']} />
-            <hemisphereLight args={['#f5f8ff', '#d9d1c7', 1.52]} />
-            <directionalLight position={[-11, 23, 9]} color="#fff4e5" intensity={1.75} castShadow
-              shadow-mapSize={[1024, 1024]} shadow-intensity={0.36} shadow-normalBias={0.036} shadow-radius={1.7}
-              shadow-camera-left={-36} shadow-camera-right={36} shadow-camera-top={32} shadow-camera-bottom={-32}
-              shadow-camera-far={72} />
-            <directionalLight position={[0, -3, 23]} color="#fff3e1" intensity={0.33} />
-            <Architecture />
+            <hemisphereLight args={['#e9f1fa', '#a89b8a', 0.48]} />
+            <directionalLight position={[-11, 23, 9]} color="#fff3e0" intensity={2.30} castShadow
+              shadow-mapSize={[2048, 2048]} shadow-intensity={0.60} shadow-normalBias={0.025} shadow-bias={-0.0002} shadow-radius={2.2}
+              shadow-camera-left={-32} shadow-camera-right={32} shadow-camera-top={28} shadow-camera-bottom={-28}
+              shadow-camera-near={2} shadow-camera-far={64} />
+            <directionalLight position={[0, -3, 23]} color="#fff3e1" intensity={0.14} />
+            <Architecture animateWater={animateWater} />
             <ViewCamera view={view} />
           </Canvas>
         </AtriumBoundary>

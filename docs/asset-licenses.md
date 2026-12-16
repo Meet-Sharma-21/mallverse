@@ -341,6 +341,54 @@ All three assets below are from Poly Haven and are licensed under CC0 1.0 Univer
 - Derivatives: The JPEG contains the tone-mapped sky with a seven-degree horizon haze blend. The HDR includes a static linear-light capture of the existing roads, skyline, vegetation and paving from (0, 5.2, 57.5) under the same sky. The mall shell and character were excluded from the reflection bake. Both files are 1024 × 512.
 - Use: Visible exterior sky and a shared, prefiltered daylight environment for exterior materials.
 
+## Asset 018 — Polished Ivory-White Marble (`Marble012`)
+
+- Asset ID: MAT-ATR-MARBLE-001
+- Asset name: Marble012
+- Category: Architectural PBR Material
+- Provider: ambientCG
+- Source: https://ambientcg.com/view?id=Marble012
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Provider licence: https://docs.ambientcg.com/license/
+- Date acquired: 16 December 2026
+- Resolution: 1024 × 1024 (1K)
+- Format: JPG
+- Creation technique: Procedural / Height field photogrammetry (as listed by ambientCG)
+- Retained texture maps: Color (`Marble012_1K-JPG_Color.jpg`), NormalGL (`Marble012_1K-JPG_NormalGL.jpg`), Roughness (`Marble012_1K-JPG_Roughness.jpg`)
+- Excluded archive files: Displacement, NormalDX, `.usdc`, `.blend`, `.mtlx`, `.tres`, preview PNG (discarded to save disk and project clutter)
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: None to source image files; runtime shader applies metric 4 m slab tiling, quarter-turn variation, and subtle calibrated roughness
+- Local path: `frontend/public/textures/materials/marble012/`
+- Intended usage: Grand Atrium primary marble floor field, upper concourse decks, and central fountain inner basin/coping
+
+## Asset 019 — Warm Beige/Brown Marble (`Marble008`)
+
+- Asset ID: MAT-ATR-MARBLE-002
+- Asset name: Marble008
+- Category: Architectural PBR Material
+- Provider: ambientCG
+- Source: https://ambientcg.com/view?id=Marble008
+- Licence: CC0 1.0 Universal
+- Licence URL: https://creativecommons.org/publicdomain/zero/1.0/
+- Provider licence: https://docs.ambientcg.com/license/
+- Date acquired: 16 December 2026
+- Resolution: 1024 × 1024 (1K)
+- Format: JPG
+- Creation technique: Procedural / Height field photogrammetry (as listed by ambientCG)
+- Retained texture maps: Color (`Marble008_1K-JPG_Color.jpg`), NormalGL (`Marble008_1K-JPG_NormalGL.jpg`), Roughness (`Marble008_1K-JPG_Roughness.jpg`)
+- Excluded archive files: Displacement, NormalDX, `.usdc`, `.blend`, `.mtlx`, `.tres`, preview PNG
+- Commercial use: Permitted
+- Modification: Permitted
+- Redistribution: Permitted
+- Attribution: Not required
+- Modifications: None to source image files; runtime shader applies metric slab/radial UVs and calibrated roughness
+- Local path: `frontend/public/textures/materials/marble008/`
+- Intended usage: Grand Atrium decorative floor borders, concentric medallion rings, and central fountain stepped outer plinth
+
 ## Asset Management Rules
 
 - Verify the licence of every externally sourced asset.

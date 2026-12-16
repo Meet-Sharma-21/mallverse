@@ -36,3 +36,11 @@ export const transport = {
   stairs: [{ x: [-45, -35], z: [1, 7] }, { x: [35, 45], z: [1, 7] }],
   escalators: [{ x: [-25, -21], z: [-12, 12] }, { x: [21, 25], z: [-12, 12] }],
 } as const satisfies Record<string, readonly Footprint[]>
+
+// Reserved central fountain collision footprint for future player navigation integration.
+export const atriumFountainFootprint = {
+  center: [0, 0] as const,
+  outerRadius: 4.10,
+  collisionRadius: 4.25,
+  height: 3.10,
+} as const

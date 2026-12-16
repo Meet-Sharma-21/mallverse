@@ -1,83 +1,41 @@
 import {
-  BoxGeometry, CylinderGeometry, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh,
+  BoxGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh,
   MeshStandardMaterial, Quaternion, Vector3, Float32BufferAttribute, BufferGeometry,
 } from 'three'
 import { atriumLayout, storefronts, transport } from './layout'
+import { buildFloorPattern } from './floorPattern'
+import { buildFountain } from './fountain'
+import { createAtriumPlanLighting } from './lighting'
+import { createAtriumMaterial, loadAtriumMaterials, type Finish } from './materials'
+import type { GeometryShape } from './surfaceUV'
 
 type Point = readonly [number, number, number]
-type Finish = keyof typeof palette
+type Point2 = readonly [number, number]
 type Shape = 'box' | 'column'
 type Build = ReturnType<typeof createBatches>
-
-const palette = {
-  ivory: { color: '#dfd6c8', roughness: 0.76 },
-  paving: { color: '#bcb1a1', roughness: 0.78 },
-  pearl: { color: '#f3ede4', roughness: 0.7 },
-  champagne: { color: '#bd9e75', metalness: 0.16, roughness: 0.34 },
-  bronze: { color: '#594f48', metalness: 0.22, roughness: 0.58 },
-  recess: { color: '#353938', roughness: 0.87 },
-  infill: { color: '#827f72', roughness: 0.63 },
-  limestone: { color: '#c9bba6', roughness: 0.86 },
-  walnut: { color: '#956f50', roughness: 0.66 },
-  glass: { color: '#bccfca', opacity: 0.16, transparent: true, depthWrite: false, forceSinglePass: true },
-  diffuser: { color: '#ffeed1', emissive: '#ffdcad', emissiveIntensity: 0.62, roughness: 0.75 },
-} as const
 
 function createBatches() {
   const group = new Group()
   group.name = 'Grand Atrium architecture'
   const geometry = { box: new BoxGeometry(), column: new CylinderGeometry(0.46, 0.5, 1, 20) }
-  const materials = new Map<Finish, MeshStandardMaterial>()
+  const materials = new Map<string, { finish: Finish; material: MeshStandardMaterial }>()
   const instances = new Map<string, { shape: Shape; finish: Finish; transforms: Matrix4[] }>()
-  const surfaces = new Map<Finish, number[]>()
+  const surfaces = new Map<Finish, { vertices: number[]; uvs: number[] }>()
   const owned = new Set<BufferGeometry>(Object.values(geometry))
   const meshes: InstancedMesh[] = []
 
-  function material(finish: Finish) {
-    let existing = materials.get(finish)
+  const planLighting = createAtriumPlanLighting()
+  const floorPattern = buildFloorPattern(planLighting, materials)
+  const fountain = buildFountain(planLighting, materials)
+
+  function material(finish: Finish, shape: GeometryShape) {
+    const key = `${finish}:${shape}`
+    let existing = materials.get(key)
     if (!existing) {
-      existing = new MeshStandardMaterial({ ...palette[finish], side: finish === 'glass' ? DoubleSide : FrontSide })
-      if (finish === 'glass') {
-        // Broad, low-contrast sky and ceiling reflections. The shell needs
-        // neither transmission passes nor a live environment capture.
-        existing.onBeforeCompile = shader => {
-          shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-            vec3 sight = normalize(vViewPosition);
-            vec3 reflected = inverseTransformDirection(reflect(-sight, normal), viewMatrix);
-            float fresnel = pow(1.0 - clamp(dot(normal, sight), 0.0, 1.0), 4.0);
-            float ceiling = smoothstep(-0.23, 0.24, reflected.y);
-            outgoingLight = mix(outgoingLight, mix(vec3(0.24, 0.28, 0.27),
-              vec3(0.94, 0.91, 0.81), ceiling), 0.55);
-            diffuseColor.a += fresnel * 0.34;
-            #include <opaque_fragment>
-          `)
-        }
-      }
-      if (finish === 'ivory' || finish === 'paving') {
-        existing.onBeforeCompile = shader => {
-          shader.vertexShader = 'varying vec3 vAtriumStone;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
-            #include <begin_vertex>
-            vec4 samplePoint = vec4(position, 1.0);
-            #ifdef USE_INSTANCING
-              samplePoint = instanceMatrix * samplePoint;
-            #endif
-            vAtriumStone = (modelMatrix * samplePoint).xyz;
-          `)
-          shader.fragmentShader = 'varying vec3 vAtriumStone;\n' + shader.fragmentShader.replace('#include <color_fragment>', `
-            #include <color_fragment>
-            vec2 p = vAtriumStone.xz;
-            float mineral = sin(dot(p, vec2(1.36, 1.84)) + sin(p.x * 0.91))
-              * sin(dot(p, vec2(-0.73, 2.07)));
-            float grain = sin(p.x * 37.1 + sin(p.y * 41.7)) * sin(p.y * 39.3 + p.x * 15.7);
-            grain *= 1.0 - smoothstep(0.012, 0.042, max(length(dFdx(p)), length(dFdy(p))));
-            float horizontal = smoothstep(0.55, 0.95, abs(normalize(cross(dFdx(vAtriumStone), dFdy(vAtriumStone))).y));
-            diffuseColor.rgb *= 1.0 + horizontal * (mineral * 0.024 + grain * 0.012);
-          `)
-        }
-      }
-      materials.set(finish, existing)
+      existing = { finish, material: createAtriumMaterial(finish, shape, planLighting) }
+      materials.set(key, existing)
     }
-    return existing
+    return existing.material
   }
 
   function instance(shape: Shape, finish: Finish, at: Point, size: Point, rotation = new Quaternion()) {
@@ -101,17 +59,26 @@ function createBatches() {
   return {
     group, instance, beam,
     box: (finish: Finish, at: Point, size: Point) => instance('box', finish, at, size),
-    face(finish: Finish, a: Point, b: Point, c: Point, d: Point) {
-      let vertices = surfaces.get(finish)
-      if (!vertices) {
-        vertices = []
-        surfaces.set(finish, vertices)
+    face(finish: Finish, a: Point, b: Point, c: Point, d: Point, uvQuad?: readonly [Point2, Point2, Point2, Point2]) {
+      let surface = surfaces.get(finish)
+      if (!surface) {
+        surface = { vertices: [], uvs: [] }
+        surfaces.set(finish, surface)
       }
-      vertices.push(...a, ...b, ...d, ...b, ...c, ...d)
+      surface.vertices.push(...a, ...b, ...d, ...b, ...c, ...d)
+      if (uvQuad) {
+        const [ua, ub, uc, ud] = uvQuad
+        surface.uvs.push(...ua, ...ub, ...ud, ...ub, ...uc, ...ud)
+      } else {
+        const uLen = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        const vLen = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2])
+        surface.uvs.push(0, 0, uLen, 0, 0, vLen, uLen, 0, uLen, vLen, 0, vLen)
+      }
     },
     finish() {
+      group.add(floorPattern.group, fountain.group)
       for (const [key, { shape, finish, transforms }] of instances) {
-        const mesh = new InstancedMesh(geometry[shape], material(finish), transforms.length)
+        const mesh = new InstancedMesh(geometry[shape], material(finish, shape), transforms.length)
         transforms.forEach((transform, index) => mesh.setMatrixAt(index, transform))
         mesh.computeBoundingSphere()
         mesh.name = key
@@ -120,21 +87,31 @@ function createBatches() {
         meshes.push(mesh)
         group.add(mesh)
       }
-      for (const [finish, vertices] of surfaces) {
+      for (const [finish, { vertices, uvs }] of surfaces) {
         const meshGeometry = new BufferGeometry()
         meshGeometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+        meshGeometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
         meshGeometry.computeVertexNormals()
         owned.add(meshGeometry)
-        const mesh = new Mesh(meshGeometry, material(finish))
+        const mesh = new Mesh(meshGeometry, material(finish, 'surface'))
         mesh.name = `${finish} architectural surfaces`
         mesh.receiveShadow = finish !== 'diffuser' && finish !== 'glass'
         group.add(mesh)
       }
     },
+    loadMaterials: (anisotropy: number, onReady: () => void) => loadAtriumMaterials(materials, anisotropy, () => {
+      floorPattern.markReflectionDirty()
+      onReady()
+    }),
+    markReflectionDirty: () => floorPattern.markReflectionDirty(),
+    updateFountain: fountain.update,
     dispose() {
+      fountain.dispose()
+      floorPattern.dispose()
+      planLighting.dispose()
       for (const mesh of meshes) mesh.dispose()
       for (const resource of owned) resource.dispose()
-      for (const resource of materials.values()) resource.dispose()
+      for (const { material: mat } of materials.values()) mat.dispose()
     },
   }
 }
@@ -159,10 +136,19 @@ function roundedEdge(offset: number, y: number): Point[] {
 }
 
 function bendBand(scene: Build, finish: Finish, low: readonly Point[], high: readonly Point[], downward = false) {
+  let u = 0
   low.forEach((point, i) => {
     const next = (i + 1) % low.length
-    if (downward) scene.face(finish, point, high[i], high[next], low[next])
-    else scene.face(finish, point, low[next], high[next], high[i])
+    const seg = Math.hypot(low[next][0] - point[0], low[next][1] - point[1], low[next][2] - point[2])
+    const v0 = Math.hypot(high[i][0] - point[0], high[i][1] - point[1], high[i][2] - point[2])
+    const v1 = Math.hypot(high[next][0] - low[next][0], high[next][1] - low[next][1], high[next][2] - low[next][2])
+    const uNext = u + seg
+    if (downward) {
+      scene.face(finish, point, high[i], high[next], low[next], [[u, 0], [u, v0], [uNext, v1], [uNext, 0]])
+    } else {
+      scene.face(finish, point, low[next], high[next], high[i], [[u, 0], [uNext, 0], [uNext, v1], [u, v0]])
+    }
+    u = uNext
   })
 }
 
@@ -172,8 +158,8 @@ function addBalcony(scene: Build, level: number, index: number) {
   const sideWidth = concourse.x[1] - halfX
   const endDepth = concourse.z[1] - halfZ
   for (const side of [-1, 1]) {
-    scene.box('ivory', [side * (halfX + sideWidth / 2), deckY, 0], [sideWidth, slab, 2 * halfZ])
-    scene.box('ivory', [0, deckY, side * (halfZ + endDepth / 2)], [2 * concourse.x[1], slab, endDepth])
+    scene.box('marble', [side * (halfX + sideWidth / 2), deckY, 0], [sideWidth, slab, 2 * halfZ])
+    scene.box('marble', [0, deckY, side * (halfZ + endDepth / 2)], [2 * concourse.x[1], slab, endDepth])
     // Finish the rear of the visual shell all the way to the next deck or roof.
     const upperY = building.levels[index + 1] ?? building.roof
     const height = upperY - level
@@ -183,15 +169,16 @@ function addBalcony(scene: Build, level: number, index: number) {
       scene.box('ivory', [side * (concourse.x[1] + 0.22), soffit + plenum / 2, 0], [0.44, plenum, 54])
       scene.box('ivory', [0, soffit + plenum / 2, side * (concourse.z[1] + 0.22)], [60, plenum, 0.44])
     }
-    scene.box('ivory', [side * (concourse.x[1] + 0.32), level + height / 2, 0], [0.40, height, 54])
-    scene.box('ivory', [0, level + height / 2, side * (concourse.z[1] + 0.32)], [60, height, 0.40])
+    scene.box('ivory', [side * (concourse.x[1] + 0.42), level + height / 2, 0], [0.40, height, 54])
+    scene.box('ivory', [0, level + height / 2, side * (concourse.z[1] + 0.42)], [60, height, 0.40])
     const shop = (finish: Finish, along: number, offset: number, y: number, w: number, h: number, d: number) => {
       scene.box(finish, [side * (concourse.x[1] + offset), level + y, along], [d, h, w])
       scene.box(finish, [along, level + y, side * (concourse.z[1] + offset)], [w, h, d])
     }
     for (const [bay, coordinate] of [-20, -12, -4, 4, 12, 20].entries()) {
-      shop('limestone', coordinate, 0.38, 2.15, 7.5, 4.28, 0.69)
-      shop(bay % 2 ? 'walnut' : 'infill', coordinate, 0.019, 1.70, 6.4, 3.16, 0.028)
+      shop('limestone', coordinate, 0.35, 2.15, 7.5, 4.28, 0.48)
+      shop(bay % 2 ? 'showcaseWarm' : 'showcaseCool', coordinate, 0.095, 1.70, 6.4, 3.16, 0.03)
+      shop('diffuser', coordinate, 0.062, 3.24, 6.1, 0.05, 0.032)
       shop('bronze', coordinate, 0.08, 3.69, 6.4, 0.64, 0.15)
       shop('champagne', coordinate, 0.09, 3.34, 6.4, 0.036, 0.16)
       shop('pearl', coordinate, 0.10, 0.13, 6.4, 0.26, 0.16)
@@ -199,6 +186,18 @@ function addBalcony(scene: Build, level: number, index: number) {
         shop('champagne', coordinate + offset, 0.032, 1.74, 0.054, 3.16, 0.064)
       }
       shop('bronze', coordinate, 0.02, 2.58, 2.9, 0.045, 0.04)
+      const xg = side * (concourse.x[1] + 0.042)
+      const zg = side * (concourse.z[1] + 0.042)
+      scene.face('glass',
+        [xg, level + 0.26, coordinate - 3.18],
+        [xg, level + 0.26, coordinate + 3.18],
+        [xg, level + 3.32, coordinate + 3.18],
+        [xg, level + 3.32, coordinate - 3.18])
+      scene.face('glass',
+        [coordinate - 3.18, level + 0.26, zg],
+        [coordinate + 3.18, level + 0.26, zg],
+        [coordinate + 3.18, level + 3.32, zg],
+        [coordinate - 3.18, level + 3.32, zg])
     }
   }
 
@@ -328,7 +327,7 @@ function addFrontages(scene: Build) {
     const doorFace = face + inward * setback
     wall('pearl', jambA, jambB, doorFace, displayHead - 0.055, 0.11, setback * 2)
     wall('bronze', jambA + 0.12, jambB - 0.12, doorFace, doorHead + 0.025, 0.05, 0.12)
-    wall('infill', jambA + 0.18, jambB - 0.18, doorFace + inward * 0.45, doorHead / 2, doorHead, 0.08)
+    wall('showcaseWarm', jambA + 0.18, jambB - 0.18, doorFace + inward * 0.45, doorHead / 2, doorHead, 0.08)
     pane(jambA + 0.12, jambB - 0.12, 0.11, displayHead - 0.12, doorFace)
     wall('bronze', door - 0.030, door + 0.030, doorFace, doorHead / 2, doorHead, 0.085)
     for (const handle of [door - 0.12, door + 0.12]) {
@@ -340,7 +339,7 @@ function addFrontages(scene: Build) {
       for (let i = 0; i < count; i++) {
         const a = start + (end - start) * i / count, b = start + (end - start) * (i + 1) / count
         wall('pearl', a, b, face + inward * 0.35, 0.18, 0.36, 0.82)
-        wall(store.id === 'lumen-jewels' ? 'walnut' : 'limestone', a + 0.12, b - 0.12,
+        wall(store.id === 'lumen-jewels' || store.id === 'aurel-atelier' ? 'showcaseWarm' : 'showcaseCool', a + 0.12, b - 0.12,
           face + inward * 1.19, 1.81, 2.73, 0.09)
         wall('champagne', a + 0.018, a + 0.073, face, displayHead / 2, displayHead, 0.135)
         wall('diffuser', a + 0.11, b - 0.11, face + inward * 0.41, displayHead - 0.105, 0.044, 0.105)
@@ -382,8 +381,8 @@ function addArrival(scene: Build) {
     scene.box('ivory', [x, ceiling / 2, middle], [0.44, ceiling, depth])
     scene.box('walnut', [sign * 11.985, 1.6, middle], [0.055, 2.68, depth - 0.4])
     scene.box('champagne', [sign * 11.97, 0.14, middle], [0.08, 0.28, depth])
-    scene.box('paving', [sign * 8.2, 0.0024, 29.5], [3.2, 0.004, 20.5])
-    scene.box('champagne', [sign * 6.58, 0.005, 29.5], [0.03, 0.003, 20.5])
+    scene.box('paving', [sign * 8.2, 0.0024, 33.4], [3.2, 0.004, 12.7])
+    scene.box('champagne', [sign * 6.58, 0.005, 33.4], [0.03, 0.003, 12.7])
     scene.box('bronze', [sign * 9.8, ceiling + 0.002, middle], [0.34, 0.018, depth - 0.9])
     scene.box('diffuser', [sign * 9.8, ceiling - 0.015, middle], [0.115, 0.018, depth - 1.05])
   }
@@ -395,10 +394,14 @@ function addGround(scene: Build) {
   const end = (depth - 2 * concourse.z[1]) / 2
   for (const sign of [-1, 1]) {
     scene.box('paving', [sign * (concourse.x[1] + wing / 2), -0.26, 0], [wing, 0.52, depth])
-    scene.box('paving', [0, -0.26, sign * (concourse.z[1] + end / 2)], [2 * concourse.x[1], 0.52, end])
   }
-  scene.box('ivory', [0, -0.26, 0], [60, 0.52, 54])
-  // Close the untended frontage gaps while keeping the lobby and core landings open.
+  scene.box('paving', [0, -0.26, -(concourse.z[1] + end / 2)], [2 * concourse.x[1], 0.52, end])
+  // Split the south arrival wing cleanly around the 13.1 m arrival marble runner (X = +-6.55, Z = 27..40).
+  for (const sign of [-1, 1]) {
+    scene.box('paving', [sign * 18.275, -0.26, concourse.z[1] + end / 2], [23.45, 0.52, end])
+  }
+  scene.box('paving', [0, -0.26, 42.5], [13.1, 0.52, 5])
+  // Signature ground-floor marble medallion, borders, and grout joints sit cleanly at Y = 0 in floorPattern.
   const clear = ceilingClearance[0]
   for (const sign of [-1, 1]) {
     for (const z of [-10, 10]) {
@@ -407,12 +410,7 @@ function addGround(scene: Build) {
     scene.box('ivory', [sign * 24, clear / 2, -27.21], [12, clear, 0.42])
     scene.box('ivory', [sign * 21, clear / 2, 27.21], [18, clear, 0.42])
   }
-  // Slender floor joints and a champagne border outline the walkable datum.
-  for (let x = -28; x <= 28; x += 4) scene.box('paving', [x, 0.005, 0], [0.024, 0.002, 54])
-  for (let z = -24; z <= 24; z += 4) scene.box('paving', [0, 0.006, z], [60, 0.002, 0.024])
   for (const side of [-1, 1]) {
-    scene.box('champagne', [side * halfX, 0.007, 0], [0.055, 0.002, 2 * halfZ])
-    scene.box('champagne', [0, 0.008, side * halfZ], [2 * halfX, 0.002, 0.055])
     for (const z of [-15, 15]) {
       const x = side * 21.2
       // Tapered shafts land outside the opening and outside both escalator bays.
@@ -449,7 +447,7 @@ function addGround(scene: Build) {
   }
 }
 
-export function buildAtrium() {
+export function buildAtrium(anisotropy = 1, onReady: () => void = () => {}) {
   const scene = createBatches()
   addGround(scene)
   addArrival(scene)
@@ -459,5 +457,14 @@ export function buildAtrium() {
   })
   addSkylight(scene)
   scene.finish()
-  return { group: scene.group, dispose: scene.dispose }
+  const releaseTextures = scene.loadMaterials(anisotropy, onReady)
+  return {
+    group: scene.group,
+    markReflectionDirty: scene.markReflectionDirty,
+    updateFountain: scene.updateFountain,
+    dispose: () => {
+      releaseTextures()
+      scene.dispose()
+    },
+  }
 }
