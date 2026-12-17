@@ -4,7 +4,7 @@ import { exteriorLayout } from './layout'
 import { ExteriorSurfaces, type Point } from './surfaces'
 import type { PlantingBed } from './vegetation'
 
-export function buildArrival(scene: ExteriorSurfaces) {
+export function buildArrival(scene: ExteriorSurfaces, connectedPortal = false) {
   const { building, canopy, entrance, plaza, approach, landscaping } = exteriorLayout
   const [west, east] = entrance.x
   const depth = entrance.outerZ - entrance.innerZ
@@ -17,7 +17,15 @@ export function buildArrival(scene: ExteriorSurfaces) {
     scene.box('inlay', [0, 0.001, z], [128, 0.002, 0.026])
   }
 
-  scene.box('frame', [0, entrance.height / 2, entrance.innerZ - 0.12], [east - west, entrance.height, 0.24], 0, 'closure')
+  if (connectedPortal) {
+    // Open the Z = 40 vestibule portal into the Grand Atrium while preserving twin 3.6 m entrance lanes.
+    scene.box('bronze', [0, entrance.height / 2, entrance.innerZ], [entrance.dividerWidth, entrance.height, 0.36], 0, 'divider')
+  } else {
+    scene.box('frame', [0, entrance.height / 2, entrance.innerZ - 0.12], [east - west, entrance.height, 0.24], 0, 'closure')
+    for (const x of [-3, -1.4, 1.4, 3]) {
+      scene.box('bronze', [x, entrance.height / 2, entrance.innerZ + 0.025], [0.06, entrance.height, 0.07])
+    }
+  }
   for (const x of [west, 0, east]) {
     const centre = x + Math.sign(x) * 0.16
     scene.box('bronze', [centre, entrance.height / 2, entrance.outerZ - 0.2],
@@ -30,9 +38,6 @@ export function buildArrival(scene: ExteriorSurfaces) {
     }
   }
   scene.box('copper', [0, entrance.height + 0.18, entrance.outerZ - depth / 2], [east - west, 0.36, depth], 0, 'jamb')
-  for (const x of [-3, -1.4, 1.4, 3]) {
-    scene.box('bronze', [x, entrance.height / 2, entrance.innerZ + 0.025], [0.06, entrance.height, 0.07])
-  }
 
   // A shallow wing section twists up at both tips. The straight centre fascia carries the wordmark.
   const wing = (x: number) => Math.max(0, (Math.abs(x) - 5) / (canopy.x[1] - 5)) ** 1.7

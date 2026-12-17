@@ -5,7 +5,7 @@ import type { ExteriorSolid } from './exteriorBoundaries'
 import { ExteriorSurfaces, type Point } from './surfaces'
 
 /** The glass line stays inside the planning envelope. The ribbon edges return to the glazing. */
-export function buildFacade(scene: ExteriorSurfaces) {
+export function buildFacade(scene: ExteriorSurfaces, connectedPortal = false) {
   const { building, entrance, skylight } = exteriorLayout
   const outline = exteriorOutline()
   const arcLength = [0]
@@ -101,8 +101,20 @@ export function buildFacade(scene: ExteriorSurfaces) {
     strip('limestone', a + 0.46, b + 0.46, building.parapet, building.parapet, 0, 0.34)
     strip('limestone', building.parapet, building.parapet, building.parapet, building.parapet, 0.34, 0.65)
     strip('roof', building.parapet, building.parapet, building.roof, building.roof, 0.65, 0.65)
-    scene.quad('roof', ringPoint(i, building.roof, 0.65), ringPoint(j, building.roof, 0.65),
-      [0, building.roof, 0], [0, building.roof, 0])
+    if (connectedPortal) {
+      // Leave the central 1.16x elliptical skylight vault open so daylight illuminates the Grand Atrium.
+      const roofA = ringPoint(i, building.roof, 0.65)
+      const roofB = ringPoint(j, building.roof, 0.65)
+      const holeRx = skylight.x[1] * 1.16, holeRz = skylight.z[1] * 1.16
+      const clampHole = ([hx, , hz]: Point): Point => {
+        const d = Math.hypot(hx / holeRx, hz / holeRz) || 1
+        return [hx / d, building.roof, hz / d]
+      }
+      scene.quad('roof', roofA, roofB, clampHole(roofB), clampHole(roofA))
+    } else {
+      scene.quad('roof', ringPoint(i, building.roof, 0.65), ringPoint(j, building.roof, 0.65),
+        [0, building.roof, 0], [0, building.roof, 0])
+    }
     // Bronze brise-soleil at the ends of the gallery. The central glazed bay remains clear.
     if (Math.abs(x) > 42 && z > -20) {
       for (const fraction of [0.25, 0.75]) {
@@ -166,16 +178,19 @@ export function buildFacade(scene: ExteriorSurfaces) {
     const a = i / count * Math.PI * 2, b = (i + 1) / count * Math.PI * 2
     const kerb = (finish: Finish, r: number, y: number, s: number, h: number) =>
       scene.quad(finish, radial(a, r, y), radial(a, s, h), radial(b, s, h), radial(b, r, y))
-    kerb('limestone', 1.16, building.roof, 1.14, skylight.eave)
-    kerb('bronze', 1.14, skylight.eave, 1, skylight.eave)
-    for (let k = 0; k < 8; k++) {
-      const r = k / 8, s = (k + 1) / 8
-      kerb('glazing', r, lift(r), s, lift(s))
-      if (i % 2 === 0) {
-        scene.quad('bronze', radial(a, r, Math.min(skylight.crest, lift(r) + 0.015)), radial(a, s, lift(s) + 0.015),
-          radial(a + 0.014, s, lift(s) + 0.015), radial(a + 0.014, r, Math.min(skylight.crest, lift(r) + 0.015)))
+    // The connected atrium owns the complete lantern and its curb.
+    if (!connectedPortal) {
+      kerb('limestone', 1.16, building.roof, 1.14, skylight.eave)
+      kerb('bronze', 1.14, skylight.eave, 1, skylight.eave)
+      for (let k = 0; k < 8; k++) {
+        const r = k / 8, s = (k + 1) / 8
+        kerb('glazing', r, lift(r), s, lift(s))
+        if (i % 2 === 0) {
+          scene.quad('bronze', radial(a, r, Math.min(skylight.crest, lift(r) + 0.015)), radial(a, s, lift(s) + 0.015),
+            radial(a + 0.014, s, lift(s) + 0.015), radial(a + 0.014, r, Math.min(skylight.crest, lift(r) + 0.015)))
+        }
+        if (k === 3 || k === 6) kerb('frame', r, lift(r) + 0.012, r + 0.012, lift(r + 0.012) + 0.012)
       }
-      if (k === 3 || k === 6) kerb('frame', r, lift(r) + 0.012, r + 0.012, lift(r + 0.012) + 0.012)
     }
   }
 }

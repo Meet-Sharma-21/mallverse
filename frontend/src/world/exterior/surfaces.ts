@@ -13,14 +13,17 @@ export type Point = readonly [x: number, y: number, z: number]
 /** Fixed architectural surfaces are batched by finish; repeated beams share one unit cube. */
 export class ExteriorSurfaces {
   readonly zone = new Group()
-  private boundaries = createExteriorBoundaries()
+  private boundaries: ReturnType<typeof createExteriorBoundaries>
   private faces = new Map<Finish, { positions: number[]; uv: number[] }>()
   private boxes = new Map<Finish, Matrix4[]>()
   private materials = new Map<Finish, MeshStandardMaterial>()
   private geometries = new Set<BufferGeometry>()
   private instances: InstancedMesh[] = []
 
-  constructor() { this.zone.name = exteriorZoneName }
+  constructor(connectedPortal = false) {
+    this.zone.name = exteriorZoneName
+    this.boundaries = createExteriorBoundaries(connectedPortal)
+  }
 
   quad(finish: Finish, a: Point, b: Point, c: Point, d: Point, solid?: ExteriorSolid, coordinates?: readonly SurfaceUV[]) {
     if (solid) this.boundaries.quad(solid, a, b, c, d)

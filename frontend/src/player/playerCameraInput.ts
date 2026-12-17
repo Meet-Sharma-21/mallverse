@@ -3,8 +3,14 @@ import type { PlayerPerspective } from './playerCamera'
 
 export const cameraDragThreshold = 5
 
+export type PlayerCameraInputOptions = {
+  pointerLock?: () => boolean
+  onPointerLockChange?: (locked: boolean) => void
+}
+
 export function bindPlayerCameraInput(canvas: HTMLCanvasElement, current: () => PlayerPerspective | null,
   rotate: (perspective: PlayerPerspective, x: number, y: number) => void, zoom: (factor: number) => void,
+  options?: PlayerCameraInputOptions,
 ) {
   const controller = new AbortController()
   const { signal } = controller
@@ -14,15 +20,30 @@ export function bindPlayerCameraInput(canvas: HTMLCanvasElement, current: () => 
 
   function down(event: PointerEvent) {
     if (!current() || event.button !== 0 || pointers.size >= 2) return
+    if (options?.pointerLock?.() && event.pointerType === 'mouse' && document.pointerLockElement !== canvas) {
+      try {
+        void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {
+          options.onPointerLockChange?.(false)
+        })
+      } catch {
+        options.onPointerLockChange?.(false)
+      }
+    }
     pointers.set(event.pointerId, new Vector2(event.clientX, event.clientY))
     canvas.setPointerCapture(event.pointerId)
     pinching ||= pointers.size === 2
   }
 
   function move(event: PointerEvent) {
-    const point = pointers.get(event.pointerId)
     const perspective = current()
-    if (!point || !perspective) return
+    if (!perspective) return
+    if (document.pointerLockElement === canvas) {
+      const radiansPerPixel = 2.2 / Math.max(320, canvas.clientHeight)
+      rotate(perspective, event.movementX * radiansPerPixel, event.movementY * radiansPerPixel)
+      return
+    }
+    const point = pointers.get(event.pointerId)
+    if (!point) return
     const { clientX: x, clientY: y } = event
     if (pinching) {
       if (perspective === 'third-person' && pointers.size === 2) {
@@ -52,11 +73,27 @@ export function bindPlayerCameraInput(canvas: HTMLCanvasElement, current: () => 
     }
   }
 
+  function syncPointerLock() {
+    const locked = document.pointerLockElement === canvas
+    if (locked) {
+      pointers.clear()
+      dragging = false
+      pinching = false
+    }
+    options?.onPointerLockChange?.(locked)
+  }
+
+  function handlePointerLockError() {
+    options?.onPointerLockChange?.(false)
+  }
+
   canvas.addEventListener('pointerdown', down, { signal })
   canvas.addEventListener('pointermove', move, { signal })
   canvas.addEventListener('pointerup', release, { signal })
   canvas.addEventListener('pointercancel', release, { signal })
   canvas.addEventListener('lostpointercapture', release, { signal })
+  document.addEventListener('pointerlockchange', syncPointerLock, { signal })
+  document.addEventListener('pointerlockerror', handlePointerLockError, { signal })
   canvas.addEventListener('wheel', event => {
     if (current() !== 'third-person') return
     event.preventDefault()
@@ -68,5 +105,8 @@ export function bindPlayerCameraInput(canvas: HTMLCanvasElement, current: () => 
     controller.abort()
     for (const id of pointers.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
     pointers.clear()
+    if (document.pointerLockElement === canvas) {
+      try { document.exitPointerLock?.() } catch { /* ignore */ }
+    }
   }
 }

@@ -268,8 +268,8 @@ export function loadAtriumMaterials(
     )
   }
 
-  void Promise.all(jobs).then(results => {
-    if (!disposed && results.some(Boolean)) onReady()
+  void Promise.all(jobs).then(() => {
+    if (!disposed) onReady()
   })
 
   return () => {

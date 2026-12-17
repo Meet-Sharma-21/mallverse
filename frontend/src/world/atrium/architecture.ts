@@ -6,6 +6,7 @@ import { atriumLayout, storefronts, transport } from './layout'
 import { buildChandelier } from './chandelier'
 import { buildDirectories } from './directories'
 import { buildFloorPattern } from './floorPattern'
+import type { FloorReflectionOptions } from './floorReflector'
 import { buildFountain } from './fountain'
 import { buildFurniture } from './furniture'
 import { buildLandscaping } from './landscaping'
@@ -18,25 +19,34 @@ type Point2 = readonly [number, number]
 type Shape = 'box' | 'column'
 type Build = ReturnType<typeof createBatches>
 
-function createBatches(anisotropy: number, onReady: () => void) {
+function createBatches(
+  anisotropy: number,
+  onReady: () => void,
+  onTrackSettled: (track: 'furniture' | 'landscaping') => void,
+  reflectionOptions?: FloorReflectionOptions,
+) {
   const group = new Group()
   group.name = 'Grand Atrium architecture'
+  const lantern = new Group()
+  lantern.name = 'Grand Atrium skylight structure'
+  let target = group
   const geometry = { box: new BoxGeometry(), column: new CylinderGeometry(0.46, 0.5, 1, 20) }
   const materials = new Map<string, { finish: Finish; material: MeshStandardMaterial }>()
-  const instances = new Map<string, { shape: Shape; finish: Finish; transforms: Matrix4[] }>()
-  const surfaces = new Map<Finish, { vertices: number[]; uvs: number[] }>()
+  const instances = new Map<string, { shape: Shape; finish: Finish; transforms: Matrix4[]; target: Group }>()
+  const surfaces = new Map<string, { vertices: number[]; uvs: number[]; finish: Finish; target: Group }>()
   const owned = new Set<BufferGeometry>(Object.values(geometry))
   const meshes: InstancedMesh[] = []
 
   const planLighting = createAtriumPlanLighting()
-  const floorPattern = buildFloorPattern(planLighting, materials)
+  const floorPattern = buildFloorPattern(planLighting, materials, reflectionOptions)
   const fountain = buildFountain(planLighting, materials)
-  const notifyReady = () => {
+  const notifyTrack = (track: 'furniture' | 'landscaping') => {
     floorPattern.markReflectionDirty()
     onReady()
+    onTrackSettled(track)
   }
-  const furniture = buildFurniture(planLighting, materials, anisotropy, notifyReady)
-  const landscaping = buildLandscaping(planLighting, materials, anisotropy, notifyReady)
+  const furniture = buildFurniture(planLighting, materials, anisotropy, () => notifyTrack('furniture'))
+  const landscaping = buildLandscaping(planLighting, materials, anisotropy, () => notifyTrack('landscaping'))
   const chandelier = buildChandelier(materials)
   const directories = buildDirectories(planLighting, materials, anisotropy)
 
@@ -51,10 +61,10 @@ function createBatches(anisotropy: number, onReady: () => void) {
   }
 
   function instance(shape: Shape, finish: Finish, at: Point, size: Point, rotation = new Quaternion()) {
-    const key = `${finish} ${shape}`
+    const key = `${target.id}:${finish} ${shape}`
     let batch = instances.get(key)
     if (!batch) {
-      batch = { shape, finish, transforms: [] }
+      batch = { shape, finish, transforms: [], target }
       instances.set(key, batch)
     }
     batch.transforms.push(new Matrix4().compose(new Vector3(...at), rotation, new Vector3(...size)))
@@ -69,13 +79,15 @@ function createBatches(anisotropy: number, onReady: () => void) {
   }
 
   return {
-    group, instance, beam,
+    group, lantern, instance, beam,
+    separateLantern() { target = lantern },
     box: (finish: Finish, at: Point, size: Point) => instance('box', finish, at, size),
     face(finish: Finish, a: Point, b: Point, c: Point, d: Point, uvQuad?: readonly [Point2, Point2, Point2, Point2]) {
-      let surface = surfaces.get(finish)
+      const key = `${target.id}:${finish}`
+      let surface = surfaces.get(key)
       if (!surface) {
-        surface = { vertices: [], uvs: [] }
-        surfaces.set(finish, surface)
+        surface = { vertices: [], uvs: [], finish, target }
+        surfaces.set(key, surface)
       }
       surface.vertices.push(...a, ...b, ...d, ...b, ...c, ...d)
       if (uvQuad) {
@@ -89,17 +101,17 @@ function createBatches(anisotropy: number, onReady: () => void) {
     },
     finish() {
       group.add(floorPattern.group, fountain.group, furniture.group, landscaping.group, chandelier.group, directories.group)
-      for (const [key, { shape, finish, transforms }] of instances) {
+      for (const { shape, finish, transforms, target: parent } of instances.values()) {
         const mesh = new InstancedMesh(geometry[shape], material(finish, shape), transforms.length)
         transforms.forEach((transform, index) => mesh.setMatrixAt(index, transform))
         mesh.computeBoundingSphere()
-        mesh.name = key
+        mesh.name = `${finish} ${shape}`
         mesh.castShadow = shape === 'column'
         mesh.receiveShadow = finish !== 'diffuser' && finish !== 'glass'
         meshes.push(mesh)
-        group.add(mesh)
+        parent.add(mesh)
       }
-      for (const [finish, { vertices, uvs }] of surfaces) {
+      for (const { finish, vertices, uvs, target: parent } of surfaces.values()) {
         const meshGeometry = new BufferGeometry()
         meshGeometry.setAttribute('position', new Float32BufferAttribute(vertices, 3))
         meshGeometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
@@ -108,7 +120,7 @@ function createBatches(anisotropy: number, onReady: () => void) {
         const mesh = new Mesh(meshGeometry, material(finish, 'surface'))
         mesh.name = `${finish} architectural surfaces`
         mesh.receiveShadow = finish !== 'diffuser' && finish !== 'glass'
-        group.add(mesh)
+        parent.add(mesh)
       }
     },
     loadMaterials: (matAnisotropy: number, onMatReady: () => void) => loadAtriumMaterials(materials, matAnisotropy, () => {
@@ -257,14 +269,15 @@ function addBalcony(scene: Build, level: number, index: number) {
   }
 }
 
-function addSkylight(scene: Build) {
+function addSkylight(scene: Build, connectedPortal: boolean) {
   const { roof } = building
   const soffit = building.levels[3] + ceilingClearance[3]
+  const roofLining = connectedPortal ? roof - 0.16 : roof
   const coffer = roundedEdge(0.95, soffit)
   const perimeter = coffer.map(([x, y, z]): Point =>
     [x < 0 ? -concourse.x[1] : concourse.x[1], y, z < 0 ? -concourse.z[1] : concourse.z[1]])
   bendBand(scene, 'pearl', perimeter, coffer, true)
-  bendBand(scene, 'ivory', coffer, roundedEdge(0.5, roof))
+  bendBand(scene, 'ivory', coffer, roundedEdge(0.5, roofLining))
   bendBand(scene, 'diffuser', roundedEdge(0.96, soffit - 0.003), roundedEdge(1.03, soffit - 0.003), true)
   const segments = 48
   const ellipse = (a: number, t: number, y: number): Point =>
@@ -272,11 +285,11 @@ function addSkylight(scene: Build) {
   const section = (a: number, r: number) => ellipse(a, r, skylight.crest - (skylight.crest - skylight.eave) * r * r)
   for (let i = 0; i < segments; i++) {
     const a = i * 2 * Math.PI / segments, b = (i + 1) * 2 * Math.PI / segments
-    const rim = (angle: number) => ellipse(angle, 1 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))), roof)
+    const rim = (angle: number) => ellipse(angle, 1 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))), roofLining)
     const stretch = ([x, y, z]: Point): Point => [x * concourse.x[1] / halfX, y, z * concourse.z[1] / halfZ]
     const roofA = stretch(rim(a)), roofB = stretch(rim(b))
-    scene.face('ivory', roofA, roofB, ellipse(b, 1.16, roof), ellipse(a, 1.16, roof))
-    scene.face('pearl', ellipse(a, 1.16, roof), ellipse(b, 1.16, roof), ellipse(b, 1.14, skylight.eave), ellipse(a, 1.14, skylight.eave))
+    scene.face('ivory', roofA, roofB, ellipse(b, 1.16, roofLining), ellipse(a, 1.16, roofLining))
+    scene.face('pearl', ellipse(a, 1.16, roofLining), ellipse(b, 1.16, roofLining), ellipse(b, 1.14, skylight.eave), ellipse(a, 1.14, skylight.eave))
     const seatA = ellipse(a, 1.013, skylight.eave - 0.16)
     const seatB = ellipse(b, 1.013, skylight.eave - 0.16)
     scene.face('champagne', ellipse(a, 1.14, skylight.eave), ellipse(b, 1.14, skylight.eave), seatB, seatA)
@@ -365,7 +378,7 @@ function addFrontages(scene: Build) {
   }
 }
 
-function addArrival(scene: Build) {
+function addArrival(scene: Build, connectedPortal = false) {
   const { innerThreshold } = atriumLayout
   const [west, east] = arrival.x
   const depth = arrival.z[1] - arrival.z[0]
@@ -389,9 +402,20 @@ function addArrival(scene: Build) {
     scene.box('champagne', [0, ceiling + 0.566, z], [16.44, 0.028, 0.09])
   }
   scene.box('bronze', [0, 5.94, 28.28], [3.42, 0.62, 0.37])
-  scene.box('recess', [0, ceiling / 2, innerThreshold + 0.16], [east - west, ceiling, 0.32])
-  scene.box('bronze', [0, 1.82, innerThreshold - 0.025], [8.24, 3.68, 0.24])
-  scene.box('infill', [0, 1.8, innerThreshold - 0.16], [8, 3.47, 0.04])
+  if (connectedPortal) {
+    // Open the Z = 40 portal cleanly into the Exterior vestibule while sealing flanking arrival walls flush.
+    for (const sign of [-1, 1]) {
+      scene.box('recess', [sign * 8.12, ceiling / 2, innerThreshold + 0.16], [7.76, ceiling, 0.32])
+      scene.box('bronze', [sign * 4.12, 1.80, innerThreshold - 0.12], [0.24, 3.60, 0.24])
+    }
+    scene.box('recess', [0, 4.50, innerThreshold + 0.16], [8.48, 1.80, 0.32])
+    scene.box('bronze', [0, 3.68, innerThreshold - 0.12], [8.48, 0.16, 0.24])
+    scene.box('bronze', [0, 0.003, innerThreshold - 0.09], [8.24, 0.006, 0.18])
+  } else {
+    scene.box('recess', [0, ceiling / 2, innerThreshold + 0.16], [east - west, ceiling, 0.32])
+    scene.box('bronze', [0, 1.82, innerThreshold - 0.025], [8.24, 3.68, 0.24])
+    scene.box('infill', [0, 1.8, innerThreshold - 0.16], [8, 3.47, 0.04])
+  }
   for (const sign of [-1, 1]) {
     const x = sign * (east + 0.22)
     scene.box('ivory', [x, ceiling / 2, middle], [0.44, ceiling, depth])
@@ -404,19 +428,25 @@ function addArrival(scene: Build) {
   }
 }
 
-function addGround(scene: Build) {
+function addGround(scene: Build, connectedPortal = false) {
   const width = building.x[1] - building.x[0], depth = building.z[1] - building.z[0]
   const wing = (width - 2 * concourse.x[1]) / 2
   const end = (depth - 2 * concourse.z[1]) / 2
+  const wingDepth = connectedPortal ? depth - 5 : depth
+  const wingCenterZ = connectedPortal ? -2.5 : 0
+  const southEnd = connectedPortal ? end - 5 : end
+  const southCenterZ = concourse.z[1] + southEnd / 2
   for (const sign of [-1, 1]) {
-    scene.box('paving', [sign * (concourse.x[1] + wing / 2), -0.26, 0], [wing, 0.52, depth])
+    scene.box('paving', [sign * (concourse.x[1] + wing / 2), -0.26, wingCenterZ], [wing, 0.52, wingDepth])
   }
   scene.box('paving', [0, -0.26, -(concourse.z[1] + end / 2)], [2 * concourse.x[1], 0.52, end])
   // Split the south arrival wing cleanly around the 13.1 m arrival marble runner (X = +-6.55, Z = 27..40).
   for (const sign of [-1, 1]) {
-    scene.box('paving', [sign * 18.275, -0.26, concourse.z[1] + end / 2], [23.45, 0.52, end])
+    scene.box('paving', [sign * 18.275, -0.26, southCenterZ], [23.45, 0.52, southEnd])
   }
-  scene.box('paving', [0, -0.26, 42.5], [13.1, 0.52, 5])
+  if (!connectedPortal) {
+    scene.box('paving', [0, -0.26, 42.5], [13.1, 0.52, 5])
+  }
   // Signature ground-floor marble medallion, borders, and grout joints sit cleanly at Y = 0 in floorPattern.
   const clear = ceilingClearance[0]
   for (const sign of [-1, 1]) {
@@ -463,22 +493,50 @@ function addGround(scene: Build) {
   }
 }
 
-export function buildAtrium(anisotropy = 1, onReady: () => void = () => {}) {
-  const scene = createBatches(anisotropy, onReady)
-  addGround(scene)
-  addArrival(scene)
+export type AtriumBuildOptions = {
+  connectedPortal?: boolean
+  onResourcesReady?: () => void
+  reflectionOptions?: FloorReflectionOptions
+}
+
+export function buildAtrium(
+  anisotropy = 1,
+  onReady: () => void = () => {},
+  options: AtriumBuildOptions = {},
+) {
+  const connected = options.connectedPortal === true
+  let disposed = false
+  let resourcesReadyFired = false
+  const settled = { materials: false, furniture: false, landscaping: false }
+  const markSettled = (track: keyof typeof settled) => {
+    if (disposed) return
+    settled[track] = true
+    if (!resourcesReadyFired && settled.materials && settled.furniture && settled.landscaping) {
+      resourcesReadyFired = true
+      options.onResourcesReady?.()
+    }
+  }
+  const scene = createBatches(anisotropy, onReady, markSettled, options.reflectionOptions)
+  addGround(scene, connected)
+  addArrival(scene, connected)
   addFrontages(scene)
   building.levels.forEach((level, index) => {
     if (index > 0) addBalcony(scene, level, index)
   })
-  addSkylight(scene)
+  if (connected) scene.separateLantern()
+  addSkylight(scene, connected)
   scene.finish()
-  const releaseTextures = scene.loadMaterials(anisotropy, onReady)
+  const releaseTextures = scene.loadMaterials(anisotropy, () => {
+    onReady()
+    markSettled('materials')
+  })
   return {
     group: scene.group,
+    lantern: scene.lantern,
     markReflectionDirty: scene.markReflectionDirty,
     updateFountain: scene.updateFountain,
     dispose: () => {
+      disposed = true
       releaseTextures()
       scene.dispose()
     },

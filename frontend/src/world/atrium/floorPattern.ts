@@ -1,7 +1,7 @@
 import {
   BufferGeometry, Float32BufferAttribute, Group, Mesh, Path, Shape, ShapeGeometry,
 } from 'three'
-import { createFloorReflection } from './floorReflector'
+import { createFloorReflection, type FloorReflectionOptions } from './floorReflector'
 import { createAtriumMaterial, type Finish, type FloorUniforms } from './materials'
 import type { MeshStandardMaterial } from 'three'
 
@@ -141,6 +141,7 @@ function makeSurfaceGeometry(pos: number[], uv: number[]) {
 export function buildFloorPattern(
   planLighting: FloorUniforms['tAtriumPlan']['value'],
   materials: Map<string, { finish: Finish; material: MeshStandardMaterial }>,
+  reflectionOptions?: FloorReflectionOptions,
 ): FloorPatternResult {
   const group = new Group()
   group.name = 'Signature atrium floor'
@@ -261,7 +262,7 @@ export function buildFloorPattern(
   primaryFloorMesh.name = 'marble central floor'
   primaryFloorMesh.receiveShadow = true
 
-  const floorReflector = createFloorReflection(primaryFloorMesh, group, 0)
+  const floorReflector = createFloorReflection(primaryFloorMesh, group, 0, reflectionOptions)
   const floorUniforms: FloorUniforms = {
     tFloorReflection: floorReflector.textureUniform,
     tFloorReflectionMatrix: floorReflector.matrixUniform,

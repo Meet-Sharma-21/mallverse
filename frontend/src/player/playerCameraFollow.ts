@@ -9,22 +9,50 @@ type CameraObstacles = {
   distance: (pivot: Vector3, back: Vector3, desired: number, aspect: number) => number
 }
 
+export type CameraObbObstacle = Readonly<{
+  kind: 'obb'
+  center: readonly [number, number, number]
+  halfExtents: readonly [number, number, number]
+  yaw: number
+}>
+
+export type CameraObstacle = Box3 | CameraObbObstacle
+
 const nearPlaneTangent = Math.tan(MathUtils.degToRad(thirdPersonFov / 2))
 
 export function createCameraClearance() {
   const ray = new Ray()
+  const localRay = new Ray()
   const hit = new Vector3()
   const padded = new Box3()
-  return (boxes: readonly Box3[], pivot: Vector3, back: Vector3, desired: number, aspect: number) => {
+  const localMin = new Vector3()
+  const localMax = new Vector3()
+  return (boxes: readonly CameraObstacle[], pivot: Vector3, back: Vector3, desired: number, aspect: number) => {
     ray.set(pivot, back)
     // Bound the near plane by a sphere, with room for edge clearance.
     const padding = 0.055 + playerCameraNear * Math.hypot(1, nearPlaneTangent, nearPlaneTangent * aspect)
     let limit = desired
-    for (const box of boxes) {
-      if (box.isEmpty()) continue
-      padded.copy(box).expandByScalar(padding)
-      if (padded.containsPoint(pivot)) return 0
-      if (ray.intersectBox(padded, hit)) limit = Math.min(limit, Math.max(0, pivot.distanceTo(hit) - 0.005))
+    for (const obstacle of boxes) {
+      if (obstacle instanceof Box3) {
+        if (obstacle.isEmpty()) continue
+        padded.copy(obstacle).expandByScalar(padding)
+        if (padded.containsPoint(pivot)) return 0
+        if (ray.intersectBox(padded, hit)) limit = Math.min(limit, Math.max(0, pivot.distanceTo(hit) - 0.005))
+        continue
+      }
+      const [cx, cy, cz] = obstacle.center
+      const [hx, hy, hz] = obstacle.halfExtents
+      const cos = Math.cos(obstacle.yaw), sin = Math.sin(obstacle.yaw)
+      const dx = pivot.x - cx, dy = pivot.y - cy, dz = pivot.z - cz
+      localRay.origin.set(dx * cos - dz * sin, dy, dx * sin + dz * cos)
+      localRay.direction.set(back.x * cos - back.z * sin, back.y, back.x * sin + back.z * cos).normalize()
+      localMin.set(-hx - padding, -hy - padding, -hz - padding)
+      localMax.set(hx + padding, hy + padding, hz + padding)
+      padded.set(localMin, localMax)
+      if (padded.containsPoint(localRay.origin)) return 0
+      if (localRay.intersectBox(padded, hit)) {
+        limit = Math.min(limit, Math.max(0, localRay.origin.distanceTo(hit) - 0.005))
+      }
     }
     return limit
   }

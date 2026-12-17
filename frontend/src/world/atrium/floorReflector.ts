@@ -4,10 +4,28 @@ import {
   type Mesh, type Object3D, type Scene, type Texture, type WebGLRenderer,
 } from 'three'
 
+export type FloorReflectionOptions = {
+  maxWidth?: number
+  maxHeight?: number
+  minIntervalMs?: number
+  motionBudget?: { maxWidth: number; maxHeight: number; intervalMs: number }
+  isEnabled?: () => boolean
+  onDeferredFrame?: (delayMs: number) => void
+}
+
 // Bounded, on-demand planar reflector for the Y = 0 signature marble floor group.
 // Hides the entire floor group during the reflection render pass to prevent recursion,
 // preserves vertical lens shift, and re-renders only when camera, viewport, or scene version changes.
-export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, planeY = 0) {
+export function createFloorReflection(
+  triggerMesh: Mesh,
+  hideGroup: Object3D,
+  planeY = 0,
+  options: FloorReflectionOptions = {},
+) {
+  const maxWidth = options.maxWidth ?? 768
+  const maxHeight = options.maxHeight ?? 512
+  const minIntervalMs = options.minIntervalMs ?? 0
+  const isEnabled = options.isEnabled ?? (() => true)
   const normal = new Vector3(0, 1, 0)
   const planePoint = new Vector3(0, planeY, 0)
   const reflectorPlane = new Plane()
@@ -25,14 +43,19 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
   const lastWorld = new Matrix4()
   const lastProjection = new Matrix4()
 
-  let width = 512
-  let height = 340
-  let renderTarget = createTarget(width, height)
+  const observedWorld = new Matrix4()
+  const observedProjection = new Matrix4()
+  const settleMs = 140
+  let lastMotionTime = -Infinity
+  let observedCamera = false
+  const fullTarget = createTarget(Math.min(512, maxWidth), Math.min(340, maxHeight))
+  let motionTarget: WebGLRenderTarget | undefined
   let sceneVersion = 1
   let renderedVersion = -1
   let reflecting = false
+  let lastRenderTime = -Infinity
 
-  const textureUniform: { value: Texture } = { value: renderTarget.texture }
+  const textureUniform: { value: Texture } = { value: fullTarget.texture }
   const matrixUniform: { value: Matrix4 } = { value: textureMatrix }
 
   function createTarget(w: number, h: number) {
@@ -47,21 +70,13 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
     return rt
   }
 
-  function resizeIfNeeded(renderer: WebGLRenderer) {
+  function resizeIfNeeded(target: WebGLRenderTarget, renderer: WebGLRenderer, capWidth: number, capHeight: number) {
     renderer.getDrawingBufferSize(drawBufferSize)
-    const targetW = Math.max(256, Math.min(768, Math.round(drawBufferSize.x * 0.45)))
-    const targetH = Math.max(192, Math.min(512, Math.round(drawBufferSize.y * 0.45)))
-    if (targetW !== width || targetH !== height) {
-      width = targetW
-      height = targetH
-      renderTarget.texture.dispose()
-      renderTarget.dispose()
-      renderTarget = createTarget(width, height)
-      textureUniform.value = renderTarget.texture
-      renderedVersion = -1
-      return true
-    }
-    return false
+    const width = Math.min(capWidth, Math.max(256, Math.round(drawBufferSize.x * 0.45)))
+    const height = Math.min(capHeight, Math.max(192, Math.round(drawBufferSize.y * 0.45)))
+    if (width === target.width && height === target.height) return false
+    target.setSize(width, height)
+    return true
   }
 
   function matricesChanged(camera: Camera) {
@@ -75,9 +90,36 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
   triggerMesh.onBeforeRender = (renderer: WebGLRenderer, scene: Scene, camera: Camera) => {
     if (reflecting || !(camera instanceof PerspectiveCamera)) return
     if (renderer.getRenderTarget() !== null) return
+    if (!isEnabled()) return
 
-    const resized = resizeIfNeeded(renderer)
-    if (!resized && renderedVersion === sceneVersion && !matricesChanged(camera)) {
+    const now = performance.now()
+    const budget = options.motionBudget
+    if (budget) {
+      if (observedCamera &&
+          (!observedWorld.equals(camera.matrixWorld) || !observedProjection.equals(camera.projectionMatrix))) {
+        lastMotionTime = now
+      }
+      observedWorld.copy(camera.matrixWorld)
+      observedProjection.copy(camera.projectionMatrix)
+      observedCamera = true
+    }
+    const settleDelay = settleMs - (now - lastMotionTime)
+    const moving = budget !== undefined && settleDelay > 0
+    const renderTarget = moving
+      ? (motionTarget ??= createTarget(budget.maxWidth, budget.maxHeight))
+      : fullTarget
+    const changingTarget = textureUniform.value !== renderTarget.texture
+    const resized = resizeIfNeeded(renderTarget, renderer,
+      moving ? budget.maxWidth : maxWidth, moving ? budget.maxHeight : maxHeight)
+    const dirty = resized || changingTarget || renderedVersion !== sceneVersion || matricesChanged(camera)
+
+    if (!dirty) {
+      if (moving) options.onDeferredFrame?.(settleDelay)
+      return
+    }
+    const interval = moving ? budget.intervalMs : minIntervalMs
+    if (!resized && renderedVersion === sceneVersion && now - lastRenderTime < interval) {
+      options.onDeferredFrame?.(interval - (now - lastRenderTime))
       return
     }
 
@@ -91,6 +133,7 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
     const currentRenderTarget = renderer.getRenderTarget()
     const currentXrEnabled = renderer.xr.enabled
     const currentShadowAutoUpdate = renderer.shadowMap.autoUpdate
+    const currentShadowNeedsUpdate = renderer.shadowMap.needsUpdate
 
     try {
       view.subVectors(planePoint, cameraWorldPosition)
@@ -141,6 +184,7 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
 
       renderer.xr.enabled = false
       renderer.shadowMap.autoUpdate = false
+      renderer.shadowMap.needsUpdate = false
       renderer.setRenderTarget(renderTarget)
       renderer.state.buffers.depth.setMask(true)
       renderer.clear()
@@ -149,9 +193,13 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
       lastWorld.copy(camera.matrixWorld)
       lastProjection.copy(camera.projectionMatrix)
       renderedVersion = sceneVersion
+      lastRenderTime = now
+      textureUniform.value = renderTarget.texture
+      if (moving) options.onDeferredFrame?.(settleDelay)
     } finally {
       renderer.xr.enabled = currentXrEnabled
       renderer.shadowMap.autoUpdate = currentShadowAutoUpdate
+      renderer.shadowMap.needsUpdate = currentShadowNeedsUpdate
       renderer.setRenderTarget(currentRenderTarget)
       hideGroup.visible = prevVisible
       reflecting = false
@@ -164,8 +212,8 @@ export function createFloorReflection(triggerMesh: Mesh, hideGroup: Object3D, pl
     markDirty() { sceneVersion++ },
     dispose() {
       triggerMesh.onBeforeRender = () => {}
-      renderTarget.texture.dispose()
-      renderTarget.dispose()
+      fullTarget.dispose()
+      motionTarget?.dispose()
     },
   }
 }

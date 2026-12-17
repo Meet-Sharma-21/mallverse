@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Vector3, type Scene } from 'three'
-import { defaultPlayerCollisionDimensions, type PlayerCollisionBoundary } from '../../player/playerCollision'
+import { defaultPlayerCollisionDimensions, type PlayerBoxBoundary } from '../../player/playerCollision'
 import { exteriorLayout } from './layout'
 import type { Point } from './surfaces'
 
@@ -10,8 +10,8 @@ export const exteriorZoneName = 'Mall Exterior'
 export const exteriorLightingName = 'Exterior lighting'
 const bodyHeight = defaultPlayerCollisionDimensions.height
 
-export function createExteriorBoundaries() {
-  const player: PlayerCollisionBoundary<ExteriorSolid | 'world-edge'>[] = []
+export function createExteriorBoundaries(connectedPortal = false) {
+  const player: PlayerBoxBoundary<ExteriorSolid | 'world-edge'>[] = []
   const camera: Box3[] = []
   function solid(kind: ExteriorSolid, bounds: Box3) {
     // Movement stops at the inner threshold. Keep the shell within camera
@@ -77,7 +77,12 @@ export function createExteriorBoundaries() {
       edge(west, back, east, back + 1)
       edge(west, threshold, apronWest, front)
       edge(apronEast, threshold, east, front)
-      edge(west, threshold - 1, east, threshold)
+      if (connectedPortal) {
+        edge(west, threshold - 1, entrance.x[0], threshold)
+        edge(entrance.x[1], threshold - 1, east, threshold)
+      } else {
+        edge(west, threshold - 1, east, threshold)
+      }
       camera.push(new Box3(new Vector3(west - 8, -1, threshold - 8), new Vector3(east + 8, 0, back + 8)))
       return { player, camera }
     },

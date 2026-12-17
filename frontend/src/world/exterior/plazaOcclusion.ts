@@ -1,5 +1,5 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat } from 'three'
-import type { PlayerCollisionBoundary } from '../../player/playerCollision'
+import type { PlayerBoxBoundary } from '../../player/playerCollision'
 import { exteriorLayout } from './layout'
 
 const { plaza, entrance, canopy } = exteriorLayout
@@ -10,7 +10,7 @@ export const pavingMapBounds = {
 
 // One texel per 12.5 cm. Bake the visibility of diffuse sky light on the plaza
 // once from the existing footprints. Overlapping shapes take the darkest value.
-export function createPavingOcclusion(footprints: readonly PlayerCollisionBoundary[]) {
+export function createPavingOcclusion(footprints: readonly PlayerBoxBoundary[]) {
   const density = 8
   const { x, z, width, depth } = pavingMapBounds
   const cols = width * density, rows = depth * density

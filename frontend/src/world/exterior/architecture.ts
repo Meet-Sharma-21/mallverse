@@ -16,10 +16,21 @@ function canvas(width: number, height: number) {
   return ctx
 }
 
-export function buildExterior(anisotropy: number, invalidate: () => void, refreshShadows: () => void) {
-  const surfaces = new ExteriorSurfaces()
-  buildFacade(surfaces)
-  const beds = buildArrival(surfaces)
+export type ExteriorBuildOptions = {
+  connectedPortal?: boolean
+  onVegetationReady?: () => void
+}
+
+export function buildExterior(
+  anisotropy: number,
+  invalidate: () => void,
+  refreshShadows: () => void,
+  options: ExteriorBuildOptions = {},
+) {
+  const connected = options.connectedPortal === true
+  const surfaces = new ExteriorSurfaces(connected)
+  buildFacade(surfaces, connected)
+  const beds = buildArrival(surfaces, connected)
   const boundaries = surfaces.finish()
   const doors = buildEntranceDoors(boundaries, invalidate, refreshShadows)
   surfaces.zone.add(doors.group)
@@ -45,10 +56,13 @@ export function buildExterior(anisotropy: number, invalidate: () => void, refres
   const vegetation = mountExteriorVegetation(surfaces.zone, beds, boundaries.camera, () => {
     refreshShadows()
     invalidate()
+    options.onVegetationReady?.()
   })
   return {
     zone: surfaces.zone,
     doors,
+    boundaries,
+    outdoorGroups: [surroundings.group, vegetation.group] as const,
     dispose() {
       doors.dispose()
       surroundings.dispose()

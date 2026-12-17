@@ -850,10 +850,12 @@ export function buildFurniture(
       }),
     )
 
-    if (!disposed && !controller.signal.aborted && anyUpdated) {
-      fabricMat.needsUpdate = true
-      leatherMat.needsUpdate = true
-      walnutMat.needsUpdate = true
+    if (!disposed && !controller.signal.aborted) {
+      if (anyUpdated) {
+        fabricMat.needsUpdate = true
+        leatherMat.needsUpdate = true
+        walnutMat.needsUpdate = true
+      }
       onReady()
     }
   }

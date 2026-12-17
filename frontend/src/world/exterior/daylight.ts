@@ -1,13 +1,24 @@
 import {
   LinearFilter, PMREMGenerator, SRGBColorSpace, TextureLoader, WebGLCubeRenderTarget,
-  type Scene, type WebGLRenderer,
+  type Scene, type Texture, type WebGLRenderer,
 } from 'three'
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js'
 
 // Direction of the photographed solar disc after the panorama's azimuth adjustment.
 export const sunlightPosition: [number, number, number] = [-69.9, 111.3, 72.3]
 
-export function loadExteriorDaylight(scene: Scene, renderer: WebGLRenderer, invalidate: () => void) {
+export type ExteriorDaylightHandlers = {
+  onSkyReady?: (texture: Texture) => void
+  onEnvironmentReady?: (texture: Texture) => void
+}
+
+export function loadExteriorDaylight(
+  scene: Scene,
+  renderer: WebGLRenderer,
+  invalidate: () => void,
+  handlers?: ExteriorDaylightHandlers,
+) {
+  const manageScene = !handlers
   const background = scene.background
   const directory = import.meta.env.BASE_URL + 'textures/environment/'
   let retired = false
@@ -24,7 +35,8 @@ export function loadExteriorDaylight(scene: Scene, renderer: WebGLRenderer, inva
       source.generateMipmaps = false
       sky = new WebGLCubeRenderTarget(256, { depthBuffer: false })
       sky.fromEquirectangularTexture(renderer, source)
-      scene.background = sky.texture
+      if (manageScene) scene.background = sky.texture
+      else handlers.onSkyReady?.(sky.texture)
       invalidate()
     } finally {
       source.dispose()
@@ -39,8 +51,12 @@ export function loadExteriorDaylight(scene: Scene, renderer: WebGLRenderer, inva
       } finally {
         generator.dispose()
       }
-      scene.environment = reflections.texture
-      scene.environmentIntensity = 0.95
+      if (manageScene) {
+        scene.environment = reflections.texture
+        scene.environmentIntensity = 0.95
+      } else {
+        handlers.onEnvironmentReady?.(reflections.texture)
+      }
       invalidate()
     } finally {
       source.dispose()
@@ -48,8 +64,10 @@ export function loadExteriorDaylight(scene: Scene, renderer: WebGLRenderer, inva
   })
   return () => {
     retired = true
-    scene.background = background
-    scene.environment = null
+    if (manageScene) {
+      scene.background = background
+      scene.environment = null
+    }
     reflections?.dispose()
     sky?.dispose()
   }

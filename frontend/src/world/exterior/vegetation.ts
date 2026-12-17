@@ -164,6 +164,7 @@ export function mountExteriorVegetation(zone: Group, beds: readonly PlantingBed[
   })
 
   return {
+    group,
     dispose() {
       controller.abort()
       group.removeFromParent()

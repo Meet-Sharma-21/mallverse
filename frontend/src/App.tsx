@@ -8,11 +8,12 @@ import './App.css'
 const NexTechShowroom = lazy(() => import('./world/nextech/NexTechShowroom'))
 const MallExterior = lazy(() => import('./world/exterior/MallExterior'))
 const GrandAtrium = lazy(() => import('./world/atrium/GrandAtrium'))
+const MallExperience = lazy(() => import('./world/mall/MallExperience'))
 const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
 
 export default function App() {
-  const [view, setView] = useState<'showroom' | 'product' | 'exterior' | 'atrium'>('showroom')
+  const [view, setView] = useState<'explore' | 'showroom' | 'product' | 'exterior' | 'atrium'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [usePremium, setUsePremium] = useState(true)
   const collection = useMemo(() => isPreview && usePremium
@@ -22,10 +23,26 @@ export default function App() {
       <header className="masthead">
         <div><span>Mall</span>Verse</div>
         <nav aria-label="Experience">
-          <button aria-pressed={view === 'showroom'} onClick={() => setView('showroom')}>NexTech Showroom</button>
-          <button aria-pressed={view === 'exterior'} onClick={() => setView('exterior')}>Mall Exterior</button>
-          <button aria-pressed={view === 'atrium'} onClick={() => setView('atrium')}>Grand Atrium</button>
-          <button aria-pressed={view === 'product'} onClick={() => setView('product')}>Product Experience</button>
+          {(
+            [
+              ['explore', 'Explore Mall'],
+              ['showroom', 'NexTech Showroom'],
+              ['exterior', 'Mall Exterior'],
+              ['atrium', 'Grand Atrium'],
+              ['product', 'Product Experience'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              aria-pressed={view === id}
+              onClick={event => {
+                setView(id)
+                if (event.detail > 0) event.currentTarget.blur()
+              }}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
       </header>
       {isPreview && (view === 'showroom' || view === 'product') && (
@@ -38,7 +55,11 @@ export default function App() {
           </select>
         </label>
       )}
-      {view === 'showroom' ? (
+      {view === 'explore' ? (
+        <Suspense key="explore" fallback={<p role="status">Loading Explore Mall…</p>}>
+          <MallExperience />
+        </Suspense>
+      ) : view === 'showroom' ? (
         <Suspense key="showroom" fallback={<p role="status">Loading NexTech Showroom…</p>}>
           <NexTechShowroom products={collection} />
         </Suspense>
