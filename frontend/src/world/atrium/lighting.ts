@@ -1,7 +1,10 @@
 import {
   CubeTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, SRGBColorSpace,
 } from 'three'
-import { atriumFountainFootprint, atriumFurniturePlacements, atriumLandscapingPlacements, atriumLayout, storefronts, transport } from './layout'
+import {
+  atriumFountainFootprint, atriumFurniturePlacements, atriumGroundInstallationFootprints,
+  atriumLandscapingPlacements, atriumLayout, storefronts, transport,
+} from './layout'
 
 const { building, opening, arrival } = atriumLayout
 
@@ -179,6 +182,20 @@ export function createAtriumPlanLighting() {
         const strength = item.style === 'curved-sofa' ? 0.34 : item.style === 'marble-side-table' ? 0.36 : 0.30
         const decay = item.style === 'curved-sofa' ? 0.45 : 0.35
         ao = Math.min(ao, 1 - strength * Math.exp(-dist / decay))
+      }
+
+      // Ground-floor digital directory kiosks & advertising totems base contact occlusion
+      for (const inst of atriumGroundInstallationFootprints) {
+        const dx = x - inst.center[0]
+        const dz = z - inst.center[2]
+        const c = Math.cos(-inst.yaw)
+        const s = Math.sin(-inst.yaw)
+        const lx = dx * c - dz * s
+        const lz = dx * s + dz * c
+        const hx = inst.dimensions[0] * 0.48
+        const hz = inst.dimensions[1] * 0.48
+        const dist = Math.hypot(Math.max(0, Math.abs(lx) - hx), Math.max(0, Math.abs(lz) - hz))
+        ao = Math.min(ao, 1 - 0.38 * Math.exp(-dist / 0.32))
       }
 
       // 3. Warm retail showcase & arrival cove floor spill

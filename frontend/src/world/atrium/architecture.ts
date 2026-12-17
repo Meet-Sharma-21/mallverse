@@ -3,6 +3,8 @@ import {
   MeshStandardMaterial, Quaternion, Vector3, Float32BufferAttribute, BufferGeometry,
 } from 'three'
 import { atriumLayout, storefronts, transport } from './layout'
+import { buildChandelier } from './chandelier'
+import { buildDirectories } from './directories'
 import { buildFloorPattern } from './floorPattern'
 import { buildFountain } from './fountain'
 import { buildFurniture } from './furniture'
@@ -35,6 +37,8 @@ function createBatches(anisotropy: number, onReady: () => void) {
   }
   const furniture = buildFurniture(planLighting, materials, anisotropy, notifyReady)
   const landscaping = buildLandscaping(planLighting, materials, anisotropy, notifyReady)
+  const chandelier = buildChandelier(materials)
+  const directories = buildDirectories(planLighting, materials, anisotropy)
 
   function material(finish: Finish, shape: GeometryShape) {
     const key = `${finish}:${shape}`
@@ -84,7 +88,7 @@ function createBatches(anisotropy: number, onReady: () => void) {
       }
     },
     finish() {
-      group.add(floorPattern.group, fountain.group, furniture.group, landscaping.group)
+      group.add(floorPattern.group, fountain.group, furniture.group, landscaping.group, chandelier.group, directories.group)
       for (const [key, { shape, finish, transforms }] of instances) {
         const mesh = new InstancedMesh(geometry[shape], material(finish, shape), transforms.length)
         transforms.forEach((transform, index) => mesh.setMatrixAt(index, transform))
@@ -114,6 +118,8 @@ function createBatches(anisotropy: number, onReady: () => void) {
     markReflectionDirty: () => floorPattern.markReflectionDirty(),
     updateFountain: fountain.update,
     dispose() {
+      directories.dispose()
+      chandelier.dispose()
       furniture.dispose()
       landscaping.dispose()
       fountain.dispose()

@@ -63,7 +63,7 @@ function Architecture({ animateWater }: { animateWater: boolean }) {
     markDirty = markReflectionDirty
     updateWaterRef.current = updateFountain
     updateFountain(elapsedRef.current)
-    const signs = createAtriumSigns()
+    const signs = createAtriumSigns(anisotropy)
     if (signs) group.add(signs.mesh)
     scene.add(group)
     refreshScene()
