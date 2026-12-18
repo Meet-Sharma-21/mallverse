@@ -176,6 +176,7 @@ export function buildDirectories(
   planLighting: Texture,
   materials: Map<string, { finish: Finish; material: MeshStandardMaterial }>,
   anisotropy: number,
+  connectedNexTech = false,
 ): DirectoriesResult {
   const group = new Group()
   group.name = 'Grand Atrium digital directories and advertising'
@@ -260,7 +261,7 @@ export function buildDirectories(
   addHardwareInstances('ad-totem', atriumAdDisplays, adHw)
 
   // 2. Crisp CanvasTextures: 4 paired Directory Atlases + 4 paired Advertising Atlases
-  const { floorAtlases, campaignAtlases } = createDirectoryScreenAtlases(anisotropy)
+  const { floorAtlases, campaignAtlases } = createDirectoryScreenAtlases(anisotropy, connectedNexTech)
 
   for (const [floorCode, { texture, slots }] of floorAtlases as Map<DirectoryFloorCode, { texture: Texture; slots: Map<string, 0 | 1> }>) {
     ownedTexs.push(texture)

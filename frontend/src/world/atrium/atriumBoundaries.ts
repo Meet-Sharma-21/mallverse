@@ -57,7 +57,7 @@ function camBox(minX: number, minY: number, minZ: number, maxX: number, maxY: nu
   )
 }
 
-export function createAtriumBoundaries(): AtriumBoundarySet {
+export function createAtriumBoundaries(connectedNexTech = false): AtriumBoundarySet {
   const player: PlayerCollisionBoundary<AtriumSolid>[] = []
   const camera: CameraObstacle[] = []
   const clear = atriumLayout.ceilingClearance[0]
@@ -97,7 +97,7 @@ export function createAtriumBoundaries(): AtriumBoundarySet {
     // South concourse end walls (X = +-12..+-30, Z = 27.00..27.42)
     addSolidBox('wall', sign * 12.0, 0, concourse.z[1], sign * 30.40, clear, concourse.z[1] + 0.42)
     // North concourse end walls (X = +-18..+-30, Z = -27.42..-27.00)
-    addSolidBox('wall', sign * 18.0, 0, -concourse.z[1] - 0.42, sign * 30.40, clear, -concourse.z[1])
+    addSolidBox('wall', sign * 18.0, 0, -concourse.z[1] - 0.42, sign * (connectedNexTech && sign < 0 ? 30 : 30.40), clear, -concourse.z[1])
 
     // Flanking core piers beside X = +-30
     addSolidBox('wall', sign * 30.0, 0, -11.0, sign * 30.40, clear, -9.0)
@@ -111,7 +111,7 @@ export function createAtriumBoundaries(): AtriumBoundarySet {
   camera.push(camBox(-concourse.x[1] - 8, -1, -concourse.z[1] - 8, concourse.x[1] + 8, 0, innerThreshold + 1))
 
   // 2. Ground-floor storefronts (preserving full 5 m bypasses inside X = [-30, 30])
-  addSolidBox('storefront', -31.5, 0, -29.0, -30.0, clear, -11.0)
+  if (!connectedNexTech) addSolidBox('storefront', -31.5, 0, -29.0, -30.0, clear, -11.0)
   addSolidBox('storefront', -31.5, 0, 11.0, -30.0, clear, concourse.z[1] + 0.42)
   addSolidBox('storefront', 30.0, 0, -concourse.z[1] - 0.42, 31.5, clear, -11.0)
   addSolidBox('storefront', 30.0, 0, 11.0, 31.5, clear, concourse.z[1] + 0.42)

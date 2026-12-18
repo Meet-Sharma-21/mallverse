@@ -40,7 +40,7 @@
 }
 .mall-stage > div:not(.mall-status-pill):not(.zone-touch-controls) { height: 100%; }
 .mall-stage > .zone-touch-controls { height: auto; }
-.mall-stage canvas { cursor: grab; }
+.mall-stage canvas { cursor: grab; touch-action: none; }
 .mall-stage canvas:active { cursor: grabbing; }
 .mall-stage canvas:focus-visible { outline: 2px solid #e7c99f; outline-offset: -3px; }
 .mall-stage p { margin: 1rem; }
@@ -76,4 +76,53 @@
 }
 @media (any-pointer: coarse) and (orientation: landscape) and (max-height: 34rem) {
   .mall-stage { height: clamp(12rem, 58svh, 18rem); }
+}
+
+.mall-stage[data-product-hover="true"] canvas { cursor: pointer; }
+.mall-product-hint { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.mall-nearby { margin-top: 0.65rem; }
+.mall-shop-status { margin: 0.5rem 0; color: #c3beb7; font-size: 0.85rem; }
+.mall-inspection-cancel {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 4;
+  padding: 0.65rem 0.9rem;
+  background: #30281f;
+  border: 1px solid #ab906d;
+  border-radius: 0.5rem;
+  color: #f3ede4;
+  cursor: pointer;
+}
+.mall-studio-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: #222325;
+  pointer-events: none;
+  animation: mall-studio-fade 185ms ease both;
+}
+@keyframes mall-studio-fade { from { opacity: 0; } to { opacity: 1; } }
+.mall-stage .product-embedded {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  pointer-events: none;
+}
+.mall-stage .product-embedded[hidden] { display: none; }
+.mall-stage .product-embedded .product-info { margin: 0; padding: 0.6rem 1rem; }
+.mall-stage .product-embedded .product-label { margin: 0 0 0.35rem; }
+.mall-stage .product-embedded h1 { font-size: clamp(1.1rem, 3vw, 2.2rem); }
+.mall-stage .product-embedded .product-info::before,
+.mall-stage .product-embedded .product-stage::after { content: none; }
+.mall-stage .product-embedded .product-info h1,
+.mall-stage .product-embedded .product-label { transform: none; }
+.mall-stage .product-embedded .product-stage { background: transparent; border: 0; height: auto; }
+.mall-stage .product-embedded .product-toolbar { padding: 0.65rem; background: #1f2022eb; }
+.mall-stage .product-embedded .product-toolbar p { margin: 0; }
+.mall-stage .product-embedded button { pointer-events: auto; }
+.mall-stage .product-embedded .product-actions { gap: 0.35rem; }
+@media (prefers-reduced-motion: reduce) {
+  .mall-studio-fade { animation: none; }
 }

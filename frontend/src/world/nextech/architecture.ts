@@ -6,7 +6,7 @@ import { addRetailSignage } from './signage'
 import { buildNexTechPlayerBoundaries, type PlayerSolidKind } from './playerBoundaries'
 import type { SurfaceImages } from './surfaceMaps'
 
-export function buildShowroom(images: SurfaceImages, anisotropy: number) {
+export function buildShowroom(images: SurfaceImages, anisotropy: number, connected = false) {
   const geometry = showroomGeometry(images, anisotropy)
   const { zone, box, slab, brand, assemble, dispose, playerSolids } = geometry
   const { width, depth, height, entrance } = layout
@@ -65,7 +65,7 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
   }
   box('titanium', 0, height - 0.09, front, width, 0.18, 0.18)
   box('obsidian', 0, height - 0.38, front, entrance, 0.76, 0.34)
-  box('stone', 0, -0.06, front + storefrontApronDepth / 2, width, 0.1, storefrontApronDepth)
+  if (!connected) box('stone', 0, -0.06, front + storefrontApronDepth / 2, width, 0.1, storefrontApronDepth)
 
   // Rear wall: floating brand panel framed by graduated metal fins.
   box(['obsidian', 'wall'], 0, height / 2, rear + 0.12, width - 0.6, height - 0.38, 0.24)
@@ -132,7 +132,7 @@ export function buildShowroom(images: SurfaceImages, anisotropy: number) {
   addDisplayFixtures(geometry)
   const disposeSignage = addRetailSignage(geometry)
   assemble(feet)
-  const playerBoundaries = buildNexTechPlayerBoundaries(playerSolids)
+  const playerBoundaries = buildNexTechPlayerBoundaries(playerSolids).filter(boundary => !connected || boundary.kind !== 'world-edge')
   zone.userData.playerCollisionBoundaries = playerBoundaries
   return { zone, playerBoundaries, dispose: () => {
     disposeSignage()

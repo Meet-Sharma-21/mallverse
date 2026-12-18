@@ -2,7 +2,7 @@ import {
   BoxGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh,
   MeshStandardMaterial, Quaternion, Vector3, Float32BufferAttribute, BufferGeometry,
 } from 'three'
-import { atriumLayout, storefronts, transport } from './layout'
+import { atriumLayout, nexTechStorefront, storefronts, transport } from './layout'
 import { buildChandelier } from './chandelier'
 import { buildDirectories } from './directories'
 import { buildFloorPattern } from './floorPattern'
@@ -24,6 +24,7 @@ function createBatches(
   onReady: () => void,
   onTrackSettled: (track: 'furniture' | 'landscaping') => void,
   reflectionOptions?: FloorReflectionOptions,
+  connectedNexTech = false,
 ) {
   const group = new Group()
   group.name = 'Grand Atrium architecture'
@@ -48,7 +49,7 @@ function createBatches(
   const furniture = buildFurniture(planLighting, materials, anisotropy, () => notifyTrack('furniture'))
   const landscaping = buildLandscaping(planLighting, materials, anisotropy, () => notifyTrack('landscaping'))
   const chandelier = buildChandelier(materials)
-  const directories = buildDirectories(planLighting, materials, anisotropy)
+  const directories = buildDirectories(planLighting, materials, anisotropy, connectedNexTech)
 
   function material(finish: Finish, shape: GeometryShape) {
     const key = `${finish}:${shape}`
@@ -312,8 +313,15 @@ function addSkylight(scene: Build, connectedPortal: boolean) {
   }
 }
 
-function addFrontages(scene: Build) {
+function addFrontages(scene: Build, connectedNexTech: boolean) {
   for (const store of storefronts) {
+    if (connectedNexTech && store.id === 'nextech') {
+      const clear = ceilingClearance[0]
+      // Close the plenum above the real showroom fascia.
+      scene.box('limestone', [store.entrance[0] - 0.20, (store.height + clear) / 2, store.entrance[1]],
+        [0.24, clear - store.height, store.z[1] - store.z[0]])
+      continue
+    }
     const { x, z, height, entrance, width, faces } = store
     const side = faces !== 'south'
     const span = side ? z : x
@@ -428,7 +436,7 @@ function addArrival(scene: Build, connectedPortal = false) {
   }
 }
 
-function addGround(scene: Build, connectedPortal = false) {
+function addGround(scene: Build, connectedPortal = false, connectedNexTech = false) {
   const width = building.x[1] - building.x[0], depth = building.z[1] - building.z[0]
   const wing = (width - 2 * concourse.x[1]) / 2
   const end = (depth - 2 * concourse.z[1]) / 2
@@ -437,7 +445,18 @@ function addGround(scene: Build, connectedPortal = false) {
   const southEnd = connectedPortal ? end - 5 : end
   const southCenterZ = concourse.z[1] + southEnd / 2
   for (const sign of [-1, 1]) {
-    scene.box('paving', [sign * (concourse.x[1] + wing / 2), -0.26, wingCenterZ], [wing, 0.52, wingDepth])
+    if (sign === -1 && connectedNexTech) {
+      const tenant = nexTechStorefront
+      const west = building.x[0], east = concourse.x[0]
+      const south = wingCenterZ + wingDepth / 2
+      const paving = (x0: number, x1: number, z0: number, z1: number) =>
+        scene.box('paving', [(x0 + x1) / 2, -0.26, (z0 + z1) / 2], [x1 - x0, 0.52, z1 - z0])
+      paving(west, tenant.x[0], building.z[0], south)
+      paving(tenant.x[0], east, building.z[0], tenant.z[0])
+      paving(tenant.x[0], east, tenant.z[1], south)
+    } else {
+      scene.box('paving', [sign * (concourse.x[1] + wing / 2), -0.26, wingCenterZ], [wing, 0.52, wingDepth])
+    }
   }
   scene.box('paving', [0, -0.26, -(concourse.z[1] + end / 2)], [2 * concourse.x[1], 0.52, end])
   // Split the south arrival wing cleanly around the 13.1 m arrival marble runner (X = +-6.55, Z = 27..40).
@@ -495,6 +514,7 @@ function addGround(scene: Build, connectedPortal = false) {
 
 export type AtriumBuildOptions = {
   connectedPortal?: boolean
+  connectedNexTech?: boolean
   onResourcesReady?: () => void
   reflectionOptions?: FloorReflectionOptions
 }
@@ -516,10 +536,10 @@ export function buildAtrium(
       options.onResourcesReady?.()
     }
   }
-  const scene = createBatches(anisotropy, onReady, markSettled, options.reflectionOptions)
-  addGround(scene, connected)
+  const scene = createBatches(anisotropy, onReady, markSettled, options.reflectionOptions, options.connectedNexTech)
+  addGround(scene, connected, options.connectedNexTech)
   addArrival(scene, connected)
-  addFrontages(scene)
+  addFrontages(scene, options.connectedNexTech === true)
   building.levels.forEach((level, index) => {
     if (index > 0) addBalcony(scene, level, index)
   })

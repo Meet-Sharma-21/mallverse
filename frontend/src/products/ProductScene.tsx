@@ -1,6 +1,6 @@
 import { Canvas, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
-import { Box3, MathUtils, Mesh, NeutralToneMapping, Vector3 } from 'three'
+import { Box3, MathUtils, Mesh, NeutralToneMapping, Vector3, type Texture } from 'three'
 import InspectionCamera, { type InspectionMode } from './InspectionCamera'
 import PreviewEarbuds from './PreviewEarbuds'
 import { earbudsInspectionModel } from './previewEarbudHinge'
@@ -9,8 +9,10 @@ import ProductStudioSet, { productShadowLayer } from './ProductStudioSet'
 import type { ProductDefinition } from './types'
 import { acquireInspectionAsset } from './inspectionAssetCache'
 
-type InspectionProps = {
+export type InspectionProps = {
   product: ProductDefinition
+  environment?: Texture
+  active?: boolean
   mode: InspectionMode
   onTransitionEnd: () => void
   onSelect: () => void
@@ -52,7 +54,7 @@ function ProductStudio({ product, asset: { scene, animations }, ...props }: Insp
 
   return (
     <>
-      <ProductStudioSet span={span} />
+      <ProductStudioSet span={span} environment={props.environment} />
       <primitive object={model} dispose={null}
         onPointerOver={mode === 'display' ? (event: ThreeEvent<PointerEvent>) => {
           if (event.pointerType === 'mouse' && event.buttons === 0) onHover(true)
@@ -62,13 +64,13 @@ function ProductStudio({ product, asset: { scene, animations }, ...props }: Insp
           if (event.button === 0 && event.delta <= 5) onSelect()
         } : undefined} />
       {preview && <PreviewFinishes model={model} id={product.id} />}
-      {animateEarbuds && <PreviewEarbuds model={model} clips={animations} mode={mode} reducedMotion={props.reducedMotion} />}
-      <InspectionCamera model={model} inspectionModel={inspectionModel} dimensions={dimensions} mode={mode} config={product.camera} {...cameraProps} />
+      {animateEarbuds && <PreviewEarbuds model={model} clips={animations} mode={props.active === false ? 'display' : mode} reducedMotion={props.reducedMotion} />}
+      <InspectionCamera model={model} inspectionModel={inspectionModel} dimensions={dimensions} framingPadding={props.environment ? 1.36 : undefined} active={props.active} mode={mode} config={product.camera} {...cameraProps} />
     </>
   )
 }
 
-function InspectionContent(props: InspectionProps) {
+export function InspectionContent(props: InspectionProps) {
   const { modelUrl } = props.product
   const [loaded, setLoaded] = useState<LoadResult | null>(null)
   useEffect(() => {

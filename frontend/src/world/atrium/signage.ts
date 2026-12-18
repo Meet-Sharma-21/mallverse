@@ -63,7 +63,7 @@ function drawAtlasTexture(
   return tex
 }
 
-export function createAtriumSigns(anisotropy = 1) {
+export function createAtriumSigns(anisotropy = 1, connectedNexTech = false) {
   const root = new Group()
   root.name = 'Atrium entrance and storefront lettering'
 
@@ -78,7 +78,8 @@ export function createAtriumSigns(anisotropy = 1) {
   groundCanvas.height = 512
   const context = groundCanvas.getContext('2d')
   if (!context) return null
-  const signs: { label: string; x: number; y: number; z: number; normalX: number; width: number }[] = storefronts.map(({ id, entrance, faces, width }) => ({
+  const signs: { label: string; x: number; y: number; z: number; normalX: number; width: number }[] = storefronts
+    .filter(store => !connectedNexTech || store.id !== 'nextech').map(({ id, entrance, faces, width }) => ({
     label: names[id], x: entrance[0], z: entrance[1], y: 3.81,
     normalX: faces === 'east' ? 1 : faces === 'west' ? -1 : 0, width: Math.max(3.7, width),
   }))
@@ -257,7 +258,7 @@ export function createAtriumSigns(anisotropy = 1) {
     const fPos = center.clone().addScaledVector(normal, 0.056)
     dirFaces.push({
       w: sign.width, h: sign.height,
-      title: sign.frontText,
+      title: connectedNexTech ? sign.frontText.replace('NexTech (Showroom Tab)', 'NexTech') : sign.frontText,
       worldMat: new Matrix4().compose(fPos, q, new Vector3(1, 1, 1)),
     })
 

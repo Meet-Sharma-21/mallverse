@@ -15,15 +15,18 @@ export function MallPlayerCamera({
   pointerLockMode,
   onPointerLockChange,
   getExtraCameraBounds,
+  enabled = true,
 }: {
   player: PlayerTransform
   look: ReturnType<typeof createPlayerLook>
   perspective: PlayerPerspective
   pointerLockMode: boolean
   onPointerLockChange: (locked: boolean) => void
+  enabled?: boolean
   getExtraCameraBounds?: () => readonly CameraObstacle[]
 }) {
   const get = useThree(state => state.get)
+  const previousPerspective = useRef<PlayerPerspective | null>(null)
   const update = useRef<((delta: number) => boolean) | null>(null)
   const pointerLockRef = useRef(pointerLockMode)
   const pointerLockCbRef = useRef(onPointerLockChange)
@@ -46,7 +49,7 @@ export function MallPlayerCamera({
 
   useLayoutEffect(() => {
     const { scene, gl, camera, invalidate } = get()
-    if (!(camera instanceof PerspectiveCamera)) return
+    if (!enabled || !(camera instanceof PerspectiveCamera)) return
     if (perspective === 'first-person') camera.layers.disable(characterLayer)
     else camera.layers.enable(characterLayer)
 
@@ -60,17 +63,21 @@ export function MallPlayerCamera({
     let vegetationLoaded = zone?.userData.vegetationLoaded === true
     let doorRevision = zone?.userData.entranceDoors?.revision
     let combinedBounds: CameraObstacle[] = []
-    let lastExtraLength = -1
+    let lastExtra: readonly CameraObstacle[] | undefined
 
     const refreshCombinedBounds = () => {
       const extBounds = readExteriorBoundaries(scene)?.camera ?? []
       const extra = extraBoundsRef.current?.() ?? []
       combinedBounds = extra.length ? [...extBounds, ...extra] : [...extBounds]
-      lastExtraLength = extra.length
+      lastExtra = extraBoundsRef.current?.()
     }
     refreshCombinedBounds()
 
     const clearance = createCameraClearance()
+    const restoredDistance = previousPerspective.current === perspective && perspective === 'third-person'
+      ? camera.position.distanceTo(new Vector3().fromArray(player.position).add(new Vector3(0, 1.32, 0)))
+      : undefined
+    previousPerspective.current = perspective
     const follow = followPlayer(
       camera,
       new Vector3(),
@@ -82,8 +89,7 @@ export function MallPlayerCamera({
             refresh: () => {
               const nextVeg = zone?.userData.vegetationLoaded === true
               const nextDoorRev = zone?.userData.entranceDoors?.revision
-              const extraLen = extraBoundsRef.current?.().length ?? 0
-              const boundsChanged = nextVeg !== vegetationLoaded || extraLen !== lastExtraLength
+              const boundsChanged = nextVeg !== vegetationLoaded || extraBoundsRef.current?.() !== lastExtra
               const movedDoor = nextDoorRev !== doorRevision
               vegetationLoaded = nextVeg
               doorRevision = nextDoorRev
@@ -93,6 +99,7 @@ export function MallPlayerCamera({
             distance: (pivot, back, desired, aspect) => clearance(combinedBounds, pivot, back, desired, aspect),
           }
         : undefined,
+      restoredDistance,
     )
     follow(0, true)
 
@@ -120,6 +127,7 @@ export function MallPlayerCamera({
 
     invalidate()
     return () => {
+      if (document.pointerLockElement === canvas) pointerLockCbRef.current(false)
       unbind()
       update.current = null
       motionPreference.removeEventListener('change', wake)
@@ -127,7 +135,7 @@ export function MallPlayerCamera({
       canvas.removeAttribute('tabindex')
       canvas.removeAttribute('aria-label')
     }
-  }, [get, look, perspective, player])
+  }, [enabled, get, look, perspective, player])
 
   useFrame(({ invalidate }, delta) => {
     if (update.current?.(delta)) invalidate()

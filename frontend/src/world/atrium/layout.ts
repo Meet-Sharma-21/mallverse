@@ -22,8 +22,11 @@ export const atriumLayout = {
   ceilingClearance: [5.4, 4.8, 4.8, 4.8],
 } as const
 
+export const nexTechStorefront = { id: 'nextech', x: [-50, -30], z: [-29, -11], entrance: [-30, -20],
+  faces: 'east', width: 3.8, height: 4.5 } as const satisfies Storefront
+
 export const storefronts = [
-  { id: 'nextech', x: [-50, -30], z: [-29, -11], entrance: [-30, -20], faces: 'east', width: 3.8, height: 4.5 },
+  nexTechStorefront,
   { id: 'harvest-hall', x: [30, 55], z: [-42, -11], entrance: [30, -20], faces: 'west', width: 4, height: 5.4 },
   { id: 'aurel-atelier', x: [-55, -30], z: [11, 42], entrance: [-30, 20], faces: 'east', width: 4, height: 5.4 },
   { id: 'vector-motor-gallery', x: [30, 55], z: [11, 42], entrance: [30, 20], faces: 'west', width: 6, height: 5.4 },
@@ -306,7 +309,7 @@ export const atriumFurniturePlacements: readonly FurniturePlacement[] = [
 export const atriumGroundFurnitureFootprints = atriumFurniturePlacements.filter(f => f.level === 0)
 
 export type DirectoryFloorCode = 'G' | 'L1' | 'L2' | 'L3'
-export type DirectoryDestinationStatus = 'showroom-preview' | 'coming-soon' | 'planned'
+export type DirectoryDestinationStatus = 'walk-in' | 'showroom-preview' | 'coming-soon' | 'planned'
 
 export type DirectoryStoreRecord = Readonly<{
   id: string

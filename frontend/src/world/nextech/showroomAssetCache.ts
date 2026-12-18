@@ -1,3 +1,4 @@
+import { readProductModel } from '../../products/productModelBytes'
 import type { ProductDefinition } from '../../products/types'
 import type { DisplayLocation } from './displayLocations'
 import { placementCacheKey } from './productPlacement'
@@ -44,9 +45,7 @@ function createEntry(key: string, product: ProductDefinition, location: DisplayL
   const entry: Entry = { users: 0, controller, preparing: false, result: Promise.resolve().then(load) }
   async function load() {
     try {
-      const response = await fetch(product.modelUrl, { signal: controller.signal })
-      if (!response.ok) throw new Error(`Model request returned ${response.status}`)
-      const bytes = await response.arrayBuffer()
+      const bytes = await readProductModel(product.modelUrl, controller.signal)
       controller.signal.throwIfAborted()
       // Once decoding begins, share the in-flight preparation with any new visit.
       entry.preparing = true

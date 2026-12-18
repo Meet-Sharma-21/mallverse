@@ -13,10 +13,11 @@ function refreshShadows(lights: readonly DirectionalLight[]) {
   for (const light of lights) light.shadow.needsUpdate = true
 }
 
-export function PlayerCharacter({ asset, player, preview, roomName = 'NexTech', lightingName = 'NexTech lighting' }: {
+export function PlayerCharacter({ asset, player, preview, paused = false, roomName = 'NexTech', lightingName = 'NexTech lighting' }: {
   asset: CharacterAsset
   player: PlayerLocomotion
   preview?: LocomotionState
+  paused?: boolean
   roomName?: string
   lightingName?: string
 }) {
@@ -66,6 +67,7 @@ export function PlayerCharacter({ asset, player, preview, roomName = 'NexTech', 
   }, [invalidate, preview])
 
   useFrame((_, delta) => {
+    if (paused) { skipDelta.current = true; return }
     const { animation } = asset
     const placement = root.current
     if (!placement) return

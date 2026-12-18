@@ -1,13 +1,13 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
-  Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type MutableRefObject, type ReactNode,
 } from 'react'
 import {
   Box3, Color, DirectionalLight, Fog, Frustum, Group, HemisphereLight, MathUtils, Matrix4, Mesh,
   NeutralToneMapping, Texture, Vector3, type Object3D,
 } from 'three'
-import { characterLayer, createPlayerLook, type PlayerPerspective } from '../../player/playerCamera'
+import { characterLayer, createPlayerLook, type PlayerLook, type PlayerPerspective, type PlayerTransform } from '../../player/playerCamera'
 import { PlayerCharacter } from '../../player/PlayerCharacter'
 import { PlayerMovementControls } from '../../player/PlayerMovementControls'
 import { PlayerTouchControls } from '../../player/PlayerTouchControls'
@@ -24,12 +24,25 @@ import { readExteriorBoundaries } from '../exterior/exteriorBoundaries'
 import { exteriorLayout } from '../exterior/layout'
 import { MallPlayerCamera } from './MallPlayerCamera'
 import { createPortalProbeBlend, createPortalSky, lightingTransition } from './portalLighting'
+import ProductViewer from '../../products/ProductViewer'
+import type { ProductDefinition } from '../../products/types'
+import type { ProductSelection } from '../nextech/productSelection'
+import type { ConnectedShop } from './ConnectedNexTech'
+import { inNexTech, nexTechEntrance, nexTechGate } from './nextechPortal'
+import { MallProductPicking } from './MallProductPicking'
+import { MallProductApproach, type MallInspectionPhase } from './MallProductApproach'
+import { MallProductStudio, StudioControls } from './MallProductStudio'
+import { createStudioSession } from './studioSession'
 import './mall.css'
+
+const ConnectedNexTech = lazy(() => import('./ConnectedNexTech'))
+type MallZone = 'exterior' | 'vestibule' | 'atrium' | 'nextech'
 
 const worldRootName = 'MallVerse connected world'
 const unifiedLightingName = 'Unified lighting'
 
 const portalFrustumBox = new Box3(new Vector3(-4.4, 0, 39.6), new Vector3(4.4, 3.9, 45.5))
+const shopFrontageFrustumBox = new Box3(new Vector3(-30.24, 0, -29.25), new Vector3(-29.8, 4.7, -10.75))
 const exteriorShellFrustumBox = new Box3(new Vector3(-12.5, 0, 38.0), new Vector3(12.5, 5.8, 46.5))
 const scratchFrustum = new Frustum()
 const scratchProjScreen = new Matrix4()
@@ -59,12 +72,22 @@ class MallErrorBoundary extends Component<{ children: ReactNode }> {
   render() { return this.state.failed ? <MallFallback /> : this.props.children }
 }
 
+class ShopLoadBoundary extends Component<{ onError: () => void; children: ReactNode }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch() { this.props.onError() }
+  render() { return this.state.failed ? null : this.props.children }
+}
+
 type WorldRuntime = {
   player: ReturnType<typeof createPlayerLocomotion>
   animateWater: boolean
   characterModel?: Object3D
   onAtriumReady: () => void
-  onZoneChange: (zone: 'exterior' | 'vestibule' | 'atrium') => void
+  onZoneChange: (zone: MallZone) => void
+  onPrepareShop: () => void
+  paused: boolean
+  reflectionDirtyRef: MutableRefObject<(() => void) | null>
   doorRevisionRef: MutableRefObject<number>
   atriumReadyRef: MutableRefObject<boolean>
 }
@@ -75,6 +98,9 @@ function ConnectedWorld({
   characterModel,
   onAtriumReady,
   onZoneChange,
+  onPrepareShop,
+  paused,
+  reflectionDirtyRef,
   doorRevisionRef,
   atriumReadyRef,
 }: WorldRuntime) {
@@ -84,6 +110,7 @@ function ConnectedWorld({
   const updateWaterRef = useRef<((elapsed: number) => void) | null>(null)
   const atriumVisibleRef = useRef(true)
   const elapsedRef = useRef(0.4)
+  const prepareShop = useRef(false)
   const prepareMaterialsRef = useRef<((group: Object3D) => void) | null>(null)
 
   const extSunRef = useRef<DirectionalLight | null>(null)
@@ -162,6 +189,8 @@ function ConnectedWorld({
         const savedFog = scene.fog
         const savedSkyVisible = sky.mesh.visible
         const savedExtVis = exterior.zone.visible
+        const shopGroup = scene.getObjectByName('Connected NexTech')
+        const savedShopVis = shopGroup?.visible
         const savedAtrVis = atrium.group.visible
         const savedExtInt = extSun?.intensity ?? 0
         const savedIntInt = intSun?.intensity ?? 0
@@ -178,6 +207,7 @@ function ConnectedWorld({
         scene.background = atriumSky
         scene.fog = null
         exterior.zone.visible = false
+        if (shopGroup) shopGroup.visible = false
         atrium.group.visible = true
         if (extSun) extSun.intensity = 0
         if (intSun) intSun.intensity = 2.30
@@ -193,6 +223,7 @@ function ConnectedWorld({
           scene.background = savedBg
           scene.fog = savedFog
           exterior.zone.visible = savedExtVis
+          if (shopGroup && savedShopVis !== undefined) shopGroup.visible = savedShopVis
           atrium.group.visible = savedAtrVis
           if (extSun) extSun.intensity = savedExtInt
           if (intSun) intSun.intensity = savedIntInt
@@ -279,6 +310,7 @@ function ConnectedWorld({
       },
       {
         connectedPortal: true,
+        connectedNexTech: true,
         reflectionOptions: {
           maxWidth: 512,
           maxHeight: 340,
@@ -301,10 +333,11 @@ function ConnectedWorld({
       },
     )
     markReflectionDirty = atrium.markReflectionDirty
+    reflectionDirtyRef.current = atrium.markReflectionDirty
     updateWaterRef.current = atrium.updateFountain
 
     atrium.updateFountain(elapsedRef.current)
-    const signs = createAtriumSigns(anisotropy)
+    const signs = createAtriumSigns(anisotropy, true)
     if (signs) atrium.group.add(signs.mesh)
     // The shared lantern stays present even when the portal culls the interior.
     root.add(atrium.group, atrium.lantern)
@@ -347,7 +380,12 @@ function ConnectedWorld({
         for (const grp of exterior.outdoorGroups) grp.visible = showOutdoors
         exterior.zone.visible = camZ >= 36.0 || camY >= 5.5 || vestibuleVisible
 
-        const showAtrium = camZ <= 47.0 || portalVisible
+        // From inside the room, the atrium only contributes through the glazed
+        // east storefront. Keep it in view on return and when looking backwards.
+        const insideShop = camera.position.x < -30.24 && camera.position.x > -50.25 && camZ > -29.25 && camZ < -10.75
+        const showAtrium = (camZ <= 47.0 || portalVisible) &&
+          (!insideShop || scratchFrustum.intersectsBox(shopFrontageFrustumBox))
+        if (atrium.group.visible !== showAtrium) shadowNeedsRefresh = true
         atrium.group.visible = showAtrium
         atriumVisibleRef.current = showAtrium
         reflectorEnabled = showAtrium && (camZ <= 43.0 || portalVisible)
@@ -431,6 +469,7 @@ function ConnectedWorld({
       window.clearTimeout(safetyTimer)
       window.cancelAnimationFrame(preparationFrame)
       prepareMaterialsRef.current = null
+      reflectionDirtyRef.current = null
       if (settleTimer !== undefined) window.clearTimeout(settleTimer)
       if (shadowTimer !== undefined) window.clearTimeout(shadowTimer)
       syncVisualsRef.current = null
@@ -451,7 +490,7 @@ function ConnectedWorld({
       gl.toneMappingExposure = prevExposure
       gl.shadowMap.autoUpdate = prevShadowAuto
     }
-  }, [atriumReadyRef, doorRevisionRef, get, onAtriumReady, player])
+  }, [atriumReadyRef, doorRevisionRef, get, onAtriumReady, player, reflectionDirtyRef])
 
   useLayoutEffect(() => {
     if (characterModel) prepareMaterialsRef.current?.(characterModel)
@@ -462,12 +501,17 @@ function ConnectedWorld({
   }, [animateWater, get])
 
   useFrame(({ invalidate }, delta) => {
+    if (paused) return
     if (doorsRef.current) {
       doorsRef.current.update(player.transform, delta)
       doorRevisionRef.current = doorsRef.current.revision
     }
-    const z = player.transform.position[2]
-    onZoneChange(z > 45 ? 'exterior' : z >= 40 ? 'vestibule' : 'atrium')
+    const [x, , z] = player.transform.position
+    if (!prepareShop.current && atriumReadyRef.current && z < 24 && Math.hypot(x - nexTechEntrance[0], z - nexTechEntrance[2]) < 30) {
+      prepareShop.current = true
+      onPrepareShop()
+    }
+    onZoneChange(z > 45 ? 'exterior' : z >= 40 ? 'vestibule' : inNexTech(player.transform.position) ? 'nextech' : 'atrium')
     if (animateWater && updateWaterRef.current && atriumVisibleRef.current) {
       elapsedRef.current += Math.min(0.05, Math.max(0, delta))
       updateWaterRef.current(elapsedRef.current)
@@ -476,7 +520,7 @@ function ConnectedWorld({
   }, -3)
 
   useFrame(() => {
-    syncVisualsRef.current?.(false)
+    if (!paused) syncVisualsRef.current?.(false)
   }, 0)
 
   return (
@@ -534,7 +578,7 @@ function ConnectedWorld({
   )
 }
 
-export default function MallExperience() {
+export default function MallExperience({ products }: { products: readonly ProductDefinition[] }) {
   const [perspective, setPerspective] = useState<PlayerPerspective>('third-person')
   const [pointerLockMode, setPointerLockMode] = useState(false)
   const [pointerLocked, setPointerLocked] = useState(false)
@@ -542,13 +586,88 @@ export default function MallExperience() {
 
   const [player] = useState(() => createPlayerLocomotion(exteriorLayout.spawn))
   const [look] = useState(() => createPlayerLook(exteriorLayout.spawn.yaw))
-  const [atriumBoundaries] = useState(() => createAtriumBoundaries())
+  const [atriumBoundaries] = useState(() => createAtriumBoundaries(true))
   const sectionRef = useRef<HTMLElement>(null)
   const touchControls = useRef<HTMLDivElement>(null)
   const character = useCharacterAsset(nexTechCharacterUrl)
   const doorRevisionRef = useRef(0)
   const atriumReadyRef = useRef(false)
-  const lastZoneRef = useRef<'exterior' | 'vestibule' | 'atrium'>('exterior')
+  const lastZoneRef = useRef<MallZone>('exterior')
+
+  const [prepareShop, setPrepareShop] = useState(false)
+  const [shop, setShop] = useState<ConnectedShop | null>(null)
+  const shopRef = useRef<ConnectedShop | null>(null)
+  const [shopRevision, setShopRevision] = useState(0)
+  const reflectionDirtyRef = useRef<(() => void) | null>(null)
+  const [shopStatus, setShopStatus] = useState('')
+  const [nearby, setNearby] = useState<ReturnType<ConnectedShop['nearby']>>([])
+  const [hoverName, setHoverName] = useState('')
+  const [phase, setPhase] = useState<MallInspectionPhase>('walking')
+  const phaseRef = useRef<MallInspectionPhase>('walking')
+  const [inspection, setInspection] = useState<{
+    product: ProductDefinition; selection: ProductSelection; collection: readonly ProductDefinition[]
+    studio: ReturnType<typeof createStudioSession>
+  } | null>(null)
+  const saved = useRef<{ player: PlayerTransform; look: PlayerLook; perspective: PlayerPerspective } | null>(null)
+  const [studioFailed, setStudioFailed] = useState(false)
+  const setStudioError = useCallback(() => setStudioFailed(true), [])
+  const cancelButton = useRef<HTMLButtonElement>(null)
+
+  const setInspectionPhase = useCallback((next: MallInspectionPhase) => {
+    phaseRef.current = next
+    setPhase(next)
+  }, [])
+  const pausePreparation = useCallback(() => phaseRef.current === 'inspection' || phaseRef.current === 'leaving', [])
+  const handleShopReady = useCallback((ready: ConnectedShop | null) => {
+    shopRef.current = ready
+    setShop(ready)
+  }, [])
+  const handleShopChanged = useCallback(() => {
+    reflectionDirtyRef.current?.()
+    setShopRevision(value => value + 1)
+  }, [])
+  const handleShopError = useCallback(() => setShopStatus('NexTech could not open. Switch experiences to try again.'), [])
+  const handlePrepareShop = useCallback(() => setPrepareShop(true), [])
+  const handleHover = useCallback((selection: ProductSelection | null) => {
+    setHoverName(selection ? shopRef.current?.displays.get(selection.displayLocationId)?.product.name ?? '' : '')
+  }, [])
+  const handleNearby = useCallback((list: ReturnType<ConnectedShop['nearby']>) => {
+    setNearby(previous => previous.length === list.length && previous.every((item, index) => item === list[index]) ? previous : list)
+  }, [])
+  const selectProduct = useCallback((selection: ProductSelection) => {
+    if (phaseRef.current !== 'walking') return
+    const display = shopRef.current?.displays.get(selection.displayLocationId)
+    if (!display || display.selection !== selection) return
+    saved.current = {
+      player: { position: [...player.transform.position], yaw: player.transform.yaw },
+      look: { ...look.read() }, perspective,
+    }
+    player.stop()
+    setHoverName('')
+    setStudioFailed(false)
+    setInspection({ product: display.product, selection, collection: products, studio: createStudioSession() })
+    setInspectionPhase('approaching')
+  }, [look, perspective, player, products, setInspectionPhase])
+
+  const finishApproach = useCallback(() => {
+    if (phaseRef.current === 'approaching') setInspectionPhase('fading')
+  }, [setInspectionPhase])
+  const returnToMall = useCallback(() => {
+    const previous = phaseRef.current
+    if (previous === 'inspection') setInspectionPhase('leaving')
+    else if (previous === 'approaching' || previous === 'fading') setInspectionPhase('returning')
+  }, [setInspectionPhase])
+  const restorePlayer = useCallback(() => {
+    if (saved.current) {
+      player.restore(saved.current.player)
+      look.restore(saved.current.look)
+      setPerspective(saved.current.perspective)
+      saved.current = null
+    }
+    setInspection(null)
+    setInspectionPhase('walking')
+    requestAnimationFrame(() => sectionRef.current?.querySelector('canvas')?.focus({ preventScroll: true }))
+  }, [look, player, setInspectionPhase])
 
   const reducedMotion = useSyncExternalStore(subscribeMotion, () => motionPreference.matches)
   const visible = useSyncExternalStore(subscribeVisibility, () => document.visibilityState === 'visible')
@@ -558,7 +677,7 @@ export default function MallExperience() {
     setAtriumReady(true)
   }, [])
 
-  const handleZoneChange = useCallback((nextZone: 'exterior' | 'vestibule' | 'atrium') => {
+  const handleZoneChange = useCallback((nextZone: MallZone) => {
     if (nextZone !== lastZoneRef.current) {
       lastZoneRef.current = nextZone
       if (sectionRef.current) sectionRef.current.dataset.zone = nextZone
@@ -571,24 +690,53 @@ export default function MallExperience() {
       const intPlayer = atriumReadyRef.current
         ? atriumBoundaries.readyPlayer
         : atriumBoundaries.lockedPlayer
-      return [...extPlayer, ...intPlayer]
+      return [...extPlayer, ...intPlayer, ...(shopRef.current?.playerBounds ?? [nexTechGate])]
     },
     [atriumBoundaries],
   )
 
   const readBoundaryVersion = useCallback(
-    () => atriumReadyRef.current,
+    () => shopRef.current ?? atriumReadyRef.current,
     [],
   )
 
-  const getExtraCameraBounds = useCallback(
-    () => atriumBoundaries.camera,
-    [atriumBoundaries],
-  )
+  const [baseCameraBounds] = useState(() => [
+    ...atriumBoundaries.camera,
+    new Box3(new Vector3(...nexTechGate.min), new Vector3(...nexTechGate.max)),
+  ])
+  const cameraBounds = useMemo(() => shopRevision && shop
+    ? [...atriumBoundaries.camera, ...shop.cameraBounds] : baseCameraBounds, [atriumBoundaries, baseCameraBounds, shop, shopRevision])
+  const getExtraCameraBounds = useCallback(() => cameraBounds, [cameraBounds])
+
+  useEffect(() => {
+    if (phase !== 'fading' && phase !== 'leaving') return
+    const timer = window.setTimeout(
+      () => setInspectionPhase(phase === 'fading' ? 'inspection' : 'returning'), reducedMotion ? 0 : 185,
+    )
+    return () => window.clearTimeout(timer)
+  }, [phase, reducedMotion, setInspectionPhase])
+
+  useEffect(() => {
+    if (inspection && inspection.collection !== products) returnToMall()
+  }, [inspection, products, returnToMall])
+
+  useEffect(() => {
+    if (phase !== 'approaching' && phase !== 'fading') return
+    cancelButton.current?.focus({ preventScroll: true })
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      returnToMall()
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [phase, returnToMall])
+
 
   useEffect(() => {
     function switchPerspective(event: KeyboardEvent) {
       if (
+        phaseRef.current !== 'walking' ||
         event.code !== 'KeyV' ||
         event.repeat ||
         event.defaultPrevented ||
@@ -611,6 +759,8 @@ export default function MallExperience() {
     return () => window.removeEventListener('keydown', switchPerspective)
   }, [])
 
+  const showStudio = phase === 'inspection' || phase === 'leaving'
+
   return (
     <section
       ref={sectionRef}
@@ -619,6 +769,9 @@ export default function MallExperience() {
       data-atrium-ready={atriumReady ? 'true' : 'false'}
       data-perspective={perspective}
       data-zone="exterior"
+      data-inspection={phase}
+      data-nextech-ready={!!shop}
+      data-nextech-products={shop?.displays.size ?? 0}
     >
       <div className="mall-header">
         <h1 id="mall-title">Explore MallVerse</h1>
@@ -628,6 +781,7 @@ export default function MallExperience() {
               <button
                 key={mode}
                 type="button"
+                disabled={phase !== 'walking'}
                 aria-pressed={perspective === mode}
                 onClick={event => {
                   setPerspective(mode)
@@ -641,6 +795,7 @@ export default function MallExperience() {
           <button
             type="button"
             className="mall-pointer-btn"
+            disabled={phase !== 'walking'}
             aria-pressed={pointerLockMode}
             onClick={event => {
               setPointerLockMode(v => !v)
@@ -655,7 +810,8 @@ export default function MallExperience() {
       <div
         className="mall-stage"
         role="region"
-        aria-label="Playable MallVerse Exterior and Grand Atrium"
+        aria-label="Explore MallVerse Exterior, Grand Atrium and NexTech"
+        data-product-hover={!!hoverName}
       >
         {!atriumReady && (
           <div className="mall-status-pill" role="status">
@@ -677,13 +833,16 @@ export default function MallExperience() {
               characterModel={character?.asset?.model}
               onAtriumReady={handleAtriumReady}
               onZoneChange={handleZoneChange}
+              onPrepareShop={handlePrepareShop}
+              reflectionDirtyRef={reflectionDirtyRef}
+              paused={showStudio}
               doorRevisionRef={doorRevisionRef}
               atriumReadyRef={atriumReadyRef}
             />
             <PlayerMovementControls
               player={player}
               look={look}
-              enabled
+              enabled={phase === 'walking'}
               perspective={perspective}
               readBoundaries={readMovementBounds}
               boundaryVersion={readBoundaryVersion}
@@ -696,20 +855,54 @@ export default function MallExperience() {
               pointerLockMode={pointerLockMode}
               onPointerLockChange={setPointerLocked}
               getExtraCameraBounds={getExtraCameraBounds}
+              enabled={phase === 'walking'}
             />
             {character?.asset && (
               <PlayerCharacter
                 asset={character.asset}
                 player={player}
+                paused={showStudio}
                 roomName={worldRootName}
                 lightingName={unifiedLightingName}
               />
             )}
+            {!shop && <mesh position={[nexTechEntrance[0] - 0.08, 2.25, nexTechEntrance[2]]}>
+              <boxGeometry args={[0.12, 4.5, 18]} />
+              <meshStandardMaterial color="#322f2d" roughness={0.85} />
+            </mesh>}
+            {prepareShop && <ShopLoadBoundary onError={handleShopError}>
+              <Suspense fallback={null}>
+                <ConnectedNexTech player={player.transform} products={products} onReady={handleShopReady}
+                  onStatus={setShopStatus} onChanged={handleShopChanged} pausePreparation={pausePreparation} />
+              </Suspense>
+            </ShopLoadBoundary>}
+            <MallProductPicking shop={shop} player={player.transform} enabled={phase === 'walking'}
+              pointerLockPending={pointerLockMode && !pointerLocked} onHover={handleHover} onNearby={handleNearby} onSelect={selectProduct} />
+            <MallProductApproach shop={shop} selection={inspection?.selection ?? null} phase={phase}
+              onArrive={finishApproach} onRestore={restorePlayer} reducedMotion={reducedMotion} />
+            <MallProductStudio warm={!!shop} active={showStudio} session={inspection?.studio ?? null} onError={setStudioError} />
           </Canvas>
         </MallErrorBoundary>
-        <PlayerTouchControls controlsRef={touchControls} enabled />
+        <PlayerTouchControls controlsRef={touchControls} enabled={phase === 'walking'} />
+        {phase === 'walking' && hoverName && <p className="mall-status-pill mall-product-hint">Click to inspect {hoverName}</p>}
+        {(phase === 'approaching' || phase === 'fading') && inspection && (
+          <button className="mall-inspection-cancel" ref={cancelButton} onClick={returnToMall}>Cancel inspection</button>
+        )}
+        {(phase === 'fading' || phase === 'leaving') && <div className="mall-studio-fade" />}
+        {inspection && (
+          <ProductViewer active={showStudio} product={inspection.product} onReturnToShowroom={returnToMall} sceneFailed={studioFailed}
+            renderScene={options => <StudioControls session={inspection.studio} options={options} />} />
+        )}
       </div>
 
+      {phase === 'walking' && nearby.length > 0 && <div className="mall-controls mall-nearby" aria-label="Nearby displays">
+        {nearby.map(({ selection, product }) => <button key={selection.displayLocationId}
+          onClick={() => {
+            if (shopRef.current?.nearby().some(display => display.selection === selection)) selectProduct(selection)
+          }}>Inspect {product.name}</button>)}
+      </div>}
+      {phase === 'walking' && prepareShop && (!shop || shopStatus) &&
+        <p className="mall-shop-status" role="status">{shopStatus}</p>}
       <div className="mall-caption">
         <p>
           {pointerLocked ? 'Move mouse to look · Esc unlocks' : 'Drag to look'}
@@ -717,7 +910,7 @@ export default function MallExperience() {
           <span className="zone-keyboard-help"> · WASD or arrows to move · Shift to sprint</span>
           <span className="zone-touch-help"> · Use the joystick to move · Hold Sprint to run</span>
         </p>
-        <p>Continuous Exterior → Vestibule → Grand Atrium Ground Floor</p>
+        <p>Exterior · Grand Atrium · NexTech</p>
       </div>
       {character?.failed && (
         <p role="status">Character unavailable. Movement and camera controls are active.</p>

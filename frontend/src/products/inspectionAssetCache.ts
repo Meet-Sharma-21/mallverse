@@ -1,3 +1,4 @@
+import { readProductModel } from './productModelBytes'
 import { Cache, Material, Mesh, Texture, type BufferGeometry } from 'three'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -101,9 +102,7 @@ function createEntry(url: string): Entry {
   }
   async function load() {
     try {
-      const response = await fetch(url, { signal: download.signal })
-      if (!response.ok) throw new Error(`Model request returned ${response.status}`)
-      const bytes = await response.arrayBuffer()
+      const bytes = await readProductModel(url, download.signal)
       download.signal.throwIfAborted()
       // Once parsing starts, keep it discoverable until it settles. A new consumer
       // of the same URL can share the decode even if the previous viewer left.

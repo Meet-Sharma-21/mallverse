@@ -20,14 +20,17 @@ export function bindPlayerCameraInput(canvas: HTMLCanvasElement, current: () => 
 
   function down(event: PointerEvent) {
     if (!current() || event.button !== 0 || pointers.size >= 2) return
-    if (options?.pointerLock?.() && event.pointerType === 'mouse' && document.pointerLockElement !== canvas) {
+    if (event.pointerType === 'mouse' && (document.pointerLockElement === canvas || options?.pointerLock?.())) {
+      if (document.pointerLockElement === canvas) return
       try {
         void Promise.resolve(canvas.requestPointerLock?.()).catch(() => {
-          options.onPointerLockChange?.(false)
+          options?.onPointerLockChange?.(false)
         })
       } catch {
-        options.onPointerLockChange?.(false)
+        options?.onPointerLockChange?.(false)
       }
+      // Locked mouse look uses relative movement instead of drag capture.
+      return
     }
     pointers.set(event.pointerId, new Vector2(event.clientX, event.clientY))
     canvas.setPointerCapture(event.pointerId)

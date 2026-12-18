@@ -45,7 +45,7 @@ export default function App() {
           ))}
         </nav>
       </header>
-      {isPreview && (view === 'showroom' || view === 'product') && (
+      {isPreview && (view === 'explore' || view === 'showroom' || view === 'product') && (
         <label className="product-picker">
           Local collection
           <select value={usePremium ? 'premium' : 'original'}
@@ -57,7 +57,7 @@ export default function App() {
       )}
       {view === 'explore' ? (
         <Suspense key="explore" fallback={<p role="status">Loading Explore Mall…</p>}>
-          <MallExperience />
+          <MallExperience products={collection} />
         </Suspense>
       ) : view === 'showroom' ? (
         <Suspense key="showroom" fallback={<p role="status">Loading NexTech Showroom…</p>}>

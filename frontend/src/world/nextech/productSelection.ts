@@ -1,4 +1,4 @@
-import { Box3, Mesh, type Intersection, type Object3D, type Raycaster } from 'three'
+import { Box3, Mesh, type Intersection, type Object3D, type Raycaster, type Vector3 } from 'three'
 import type { CatalogueProductId } from '../../products/catalog'
 
 export type ProductSelection = Readonly<{
@@ -30,7 +30,7 @@ export function createProductPicker(architecture?: Object3D) {
       displays.push({ selection, bounds: new Box3().setFromObject(display), meshes })
     },
 
-    pick(raycaster: Raycaster): ProductSelection | null {
+    pick(raycaster: Raycaster, point?: Vector3): ProductSelection | null {
       const far = raycaster.far
       let nearest: ProductSelection | null = null
       try {
@@ -41,6 +41,7 @@ export function createProductPicker(architecture?: Object3D) {
           if (!hit) continue
           raycaster.far = hit.distance
           nearest = display.selection
+          point?.copy(hit.point)
         }
         if (!nearest) return null
         hits.length = 0
@@ -55,6 +56,8 @@ export function createProductPicker(architecture?: Object3D) {
         raycaster.far = far
       }
     },
+
+    clearDisplays() { displays.length = 0 },
 
     clear() {
       displays.length = 0

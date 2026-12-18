@@ -21,7 +21,8 @@ export function bindShowroomPointer(canvas: HTMLCanvasElement, getCamera: () => 
     if (!canPick()) return null
     const rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null
-    ndc.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2)
+    if (canvas.ownerDocument.pointerLockElement === canvas) ndc.set(0, 0)
+    else ndc.set((x - rect.left) / rect.width * 2 - 1, 1 - (y - rect.top) / rect.height * 2)
     const camera = getCamera()
     camera.updateWorldMatrix(true, false)
     ray.layers.mask = camera.layers.mask

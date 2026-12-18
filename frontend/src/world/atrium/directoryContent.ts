@@ -114,6 +114,7 @@ function renderDirectoryPanel(
   ox: number,
   panelW: number,
   panelH: number,
+  connectedNexTech: boolean,
 ) {
   ctx.save()
   ctx.translate(ox, 0)
@@ -195,13 +196,16 @@ function renderDirectoryPanel(
   }
 
   // Stores on this level
-  const levelStores = atriumDirectoryStores.filter(s => s.level === kiosk.floorCode)
+  const levelStores = atriumDirectoryStores.filter(store => store.level === kiosk.floorCode).map(store =>
+    connectedNexTech && store.id === 'nextech'
+      ? { ...store, status: 'walk-in' as const, statusLabel: 'Enter from West Concourse' } : store,
+  )
   for (const store of levelStores) {
     const sx = toMapX(store.boundsX[0])
     const sy = toMapY(store.boundsZ[0])
     const sw = toMapX(store.boundsX[1]) - sx
     const sh = toMapY(store.boundsZ[1]) - sy
-    if (store.status === 'showroom-preview') {
+    if (store.status === 'showroom-preview' || store.status === 'walk-in') {
       ctx.fillStyle = 'rgba(78, 128, 152, 0.28)'
       ctx.strokeStyle = 'rgba(138, 198, 224, 0.72)'
     } else if (store.status === 'coming-soon') {
@@ -221,7 +225,7 @@ function renderDirectoryPanel(
     ctx.fillText(store.name.toUpperCase(), sx + sw / 2, sy + sh / 2 - 2, sw - 8)
     ctx.fillStyle = 'rgba(215, 198, 170, 0.72)'
     ctx.font = '500 8px system-ui, sans-serif'
-    const tag = store.status === 'showroom-preview' ? 'SHOWROOM TAB' : store.status === 'coming-soon' ? 'COMING SOON' : 'PLANNED'
+    const tag = store.status === 'walk-in' ? 'WALK IN' : store.status === 'showroom-preview' ? 'SHOWROOM TAB' : store.status === 'coming-soon' ? 'COMING SOON' : 'PLANNED'
     ctx.fillText(tag, sx + sw / 2, sy + sh / 2 + 10, sw - 8)
   }
 
@@ -380,7 +384,7 @@ function renderDirectoryPanel(
     // Truthful status pill
     const badgeW = 148
     const badgeX = panelW - 42 - badgeW
-    if (store.status === 'showroom-preview') {
+    if (store.status === 'showroom-preview' || store.status === 'walk-in') {
       ctx.fillStyle = 'rgba(72, 134, 160, 0.24)'
       ctx.strokeStyle = 'rgba(130, 198, 224, 0.58)'
     } else if (store.status === 'coming-soon') {
@@ -393,7 +397,7 @@ function renderDirectoryPanel(
     drawRoundedRect(ctx, badgeX, rowY + 15, badgeW, 25, 5)
     ctx.fill()
     ctx.stroke()
-    ctx.fillStyle = store.status === 'showroom-preview' ? '#bfe6f7' : '#e8d8be'
+    ctx.fillStyle = store.status === 'showroom-preview' || store.status === 'walk-in' ? '#bfe6f7' : '#e8d8be'
     ctx.font = '600 10px system-ui, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(store.statusLabel, badgeX + badgeW / 2, rowY + 31, badgeW - 10)
@@ -717,7 +721,7 @@ function makeAtlasTexture(width: number, height: number, name: string, draw: (ct
   return tex
 }
 
-export function createDirectoryScreenAtlases(anisotropy: number) {
+export function createDirectoryScreenAtlases(anisotropy: number, connectedNexTech = false) {
   const byFloor = new Map<DirectoryFloorCode, DirectoryKioskPlacement[]>()
   for (const kiosk of atriumDirectoryKiosks) {
     const list = byFloor.get(kiosk.floorCode) ?? []
@@ -729,7 +733,7 @@ export function createDirectoryScreenAtlases(anisotropy: number) {
   const floorAtlases = new Map<DirectoryFloorCode, { texture: CanvasTexture; slots: Map<string, 0 | 1> }>()
   for (const [floorCode, kiosks] of byFloor) {
     const tex = makeAtlasTexture(1024, 1024, `Directory UI atlas ${floorCode}`, ctx => {
-      kiosks.forEach((kiosk, idx) => renderDirectoryPanel(ctx, kiosk, idx * 512, 512, 1024))
+      kiosks.forEach((kiosk, idx) => renderDirectoryPanel(ctx, kiosk, idx * 512, 512, 1024, connectedNexTech))
     })
     tex.anisotropy = anisotropy
     const slots = new Map<string, 0 | 1>()

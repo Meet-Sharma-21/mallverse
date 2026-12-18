@@ -54,8 +54,8 @@ function viewDirection(x: number, y: number, azimuthDegrees?: number) {
 }
 
 export default function InspectionCamera({
-  model, inspectionModel, dimensions, config, mode, reset, rotating, reducedMotion, onInteract, onTransitionEnd,
-}: CameraProps & { model: Group; inspectionModel?: Group; dimensions: Vector3; config?: ProductCameraConfig }) {
+  model, inspectionModel, dimensions, config, framingPadding, active: enabled = true, mode, reset, rotating, reducedMotion, onInteract, onTransitionEnd,
+}: CameraProps & { model: Group; inspectionModel?: Group; dimensions: Vector3; config?: ProductCameraConfig; framingPadding?: number; active?: boolean }) {
   const get = useThree(state => state.get)
   const aspect = useThree(state => state.size.width / state.size.height)
   const invalidate = useThree(state => state.invalidate)
@@ -77,7 +77,10 @@ export default function InspectionCamera({
       : center.clone().addScaledVector(camera.up, dimensions.y * 0.025)
     const display = fitPose(model, camera, center, viewDirection(0.71, 0.21, displayAzimuthDegrees), 1.30)
     const inspectionDirection = viewDirection(0.43, 0.25, inspectionAzimuthDegrees)
-    const inspection = fitPose(inspectionModel ?? model, camera, inspectionCenter, inspectionDirection, 1.14)
+    // Embedded controls occupy the top and bottom of a narrow viewport.
+    const inspectionPadding = framingPadding === undefined ? 1.14
+      : aspect < 0.9 ? Math.max(framingPadding, 1.74) : framingPadding
+    const inspection = fitPose(inspectionModel ?? model, camera, inspectionCenter, inspectionDirection, inspectionPadding)
     camera.near = dimensions.length() * 0.0125
     const tangent = Math.tan(camera.fov * Math.PI / 360)
     const nearClearance = camera.near * Math.hypot(1, tangent, tangent * aspect)
@@ -95,11 +98,11 @@ export default function InspectionCamera({
     poses.current = { display, inspection, minDistance, maxPolarAngle }
     camera.far = Math.max(display.position.distanceTo(center), offset.radius) * 24
     camera.updateProjectionMatrix()
-  }, [aspect, dimensions, displayAzimuthDegrees, fieldOfViewDegrees, get, inspectionAzimuthDegrees, inspectionModel, model])
+  }, [aspect, dimensions, displayAzimuthDegrees, fieldOfViewDegrees, framingPadding, get, inspectionAzimuthDegrees, inspectionModel, model])
 
   useLayoutEffect(() => {
     const { camera, gl } = get()
-    if (!poses.current) return
+    if (!enabled || !poses.current) return
     const { display, inspection, minDistance, maxPolarAngle } = poses.current
     const destination = mode === 'display' || mode === 'exiting' ? display : inspection
     transition.current = null
@@ -179,11 +182,12 @@ export default function InspectionCamera({
       orbit.dispose()
       controls.current = null
     }
-  }, [aspect, dimensions, displayAzimuthDegrees, fieldOfViewDegrees, get, inspectionAzimuthDegrees, invalidate, mode, model, inspectionModel, onInteract, reducedMotion, reset])
+  }, [aspect, dimensions, displayAzimuthDegrees, enabled, fieldOfViewDegrees, framingPadding, get, inspectionAzimuthDegrees, invalidate, mode, model, inspectionModel, onInteract, reducedMotion, reset])
 
   useEffect(() => { invalidate() }, [rotating, invalidate])
 
   useFrame(({ camera }, delta) => {
+    if (!enabled) return
     const active = transition.current
     if (active) {
       active.elapsed += Math.min(delta, 0.05)

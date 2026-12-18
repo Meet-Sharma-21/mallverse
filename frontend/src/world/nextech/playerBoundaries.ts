@@ -1,6 +1,6 @@
 import { Box3, type BufferGeometry, type Matrix4 } from 'three'
 import {
-  defaultPlayerCollisionDimensions, type PlayerCollisionBoundary, type PlayerCollisionDimensions,
+  defaultPlayerCollisionDimensions, type PlayerBoxBoundary, type PlayerCollisionDimensions,
 } from '../../player/playerCollision'
 import { layout, storefrontApronDepth } from './layout'
 
@@ -12,7 +12,7 @@ export type PlayerSolidPart = Readonly<{
   matrix: Matrix4
 }>
 
-export type NexTechPlayerBoundary = PlayerCollisionBoundary<PlayerSolidKind | 'world-edge'>
+export type NexTechPlayerBoundary = PlayerBoxBoundary<PlayerSolidKind | 'world-edge'>
 
 export function buildNexTechPlayerBoundaries(parts: readonly PlayerSolidPart[],
   dimensions: PlayerCollisionDimensions = defaultPlayerCollisionDimensions,

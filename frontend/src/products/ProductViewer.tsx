@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import type { InspectionProps } from './ProductScene'
 import type { InspectionMode } from './InspectionCamera'
 import type { ProductDefinition } from './types'
 import './ProductViewer.css'
@@ -54,14 +55,24 @@ const instructions: Record<InspectionMode, string> = {
   exiting: 'Returning to display…',
 }
 
-type ViewerProps = { product: ProductDefinition; onReturnToShowroom?: () => void }
-
-export default function ProductViewer({ product, onReturnToShowroom }: ViewerProps) {
-  // A new identity gets its own state, error boundary, and canvas.
-  return <ProductViewerSession key={JSON.stringify([product.id, product.modelUrl])} product={product} onReturnToShowroom={onReturnToShowroom} />
+type ViewerProps = {
+  product: ProductDefinition
+  onReturnToShowroom?: () => void
+  renderScene?: (props: InspectionProps) => ReactNode
+  sceneFailed?: boolean
+  active?: boolean
 }
 
-function ProductViewerSession({ product, onReturnToShowroom }: ViewerProps) {
+function EmbeddedScene({ render, options }: { render: NonNullable<ViewerProps['renderScene']>; options: InspectionProps }) {
+  return render(options)
+}
+
+export default function ProductViewer(props: ViewerProps) {
+  const { product } = props
+  return <ProductViewerSession key={JSON.stringify([product.id, product.modelUrl])} {...props} />
+}
+
+function ProductViewerSession({ product, onReturnToShowroom, renderScene, sceneFailed, active = true }: ViewerProps) {
   const titleId = useId()
   const [mode, dispatch] = useReducer(advanceMode, onReturnToShowroom ? 'inspection' : 'display')
   const [ready, setReady] = useState(false)
@@ -93,17 +104,17 @@ function ProductViewerSession({ product, onReturnToShowroom }: ViewerProps) {
   }, [inspect])
 
   const exit = useCallback(() => {
-    if (onReturnToShowroom && !ready) {
+    if (onReturnToShowroom && (!ready || sceneFailed)) {
       onReturnToShowroom()
       return
     }
     restoreFocus.current = !onReturnToShowroom
     stopRotation()
     dispatch('exit')
-  }, [onReturnToShowroom, ready, stopRotation])
+  }, [onReturnToShowroom, ready, sceneFailed, stopRotation])
 
   useEffect(() => {
-    if (mode !== 'inspection' && !(onReturnToShowroom && mode === 'exiting')) return
+    if (!active || (mode !== 'inspection' && !(onReturnToShowroom && mode === 'exiting'))) return
     function handleKey(event: KeyboardEvent) {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault()
@@ -112,9 +123,9 @@ function ProductViewerSession({ product, onReturnToShowroom }: ViewerProps) {
     }
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
-  }, [exit, mode, onReturnToShowroom])
+  }, [active, exit, mode, onReturnToShowroom])
 
-  useEffect(() => { returnButton.current?.focus() }, [])
+  useEffect(() => { if (active) returnButton.current?.focus() }, [active])
 
   useEffect(() => {
     if (!restoreFocus.current) return
@@ -144,7 +155,7 @@ function ProductViewerSession({ product, onReturnToShowroom }: ViewerProps) {
   const panelVisible = mode === 'entering' || mode === 'inspection'
 
   return (
-    <section className="product" aria-labelledby={titleId} data-mode={mode}>
+    <section className={renderScene ? 'product product-embedded' : 'product'} aria-labelledby={titleId} data-mode={mode} hidden={!active}>
       <header className="product-info" data-active={panelVisible}>
         <p className="product-label">Product Experience</p>
         <h1 id={titleId}>{product.name}</h1>
@@ -163,11 +174,17 @@ function ProductViewerSession({ product, onReturnToShowroom }: ViewerProps) {
             setHovering(false)
           }}>
           <Suspense fallback={null}>
-            <ProductScene product={product} mode={mode} reset={reset} rotating={rotating && !reducedMotion}
+            {renderScene ? (
+              <EmbeddedScene render={renderScene} options={{
+                product, mode, reset, active, rotating: rotating && !reducedMotion, reducedMotion, onReady, onInteract: stopRotation,
+                onSelect: selectModel, onHover: setHovering, onTransitionEnd,
+              }} />
+            ) : <ProductScene product={product} mode={mode} reset={reset} rotating={rotating && !reducedMotion}
               reducedMotion={reducedMotion} onReady={onReady} onInteract={stopRotation}
-              onSelect={selectModel} onHover={setHovering} onTransitionEnd={onTransitionEnd} />
+              onSelect={selectModel} onHover={setHovering} onTransitionEnd={onTransitionEnd} />}
           </Suspense>
-          {!ready && <p className="viewer-message" role="status">Loading {product.name}…</p>}
+          {sceneFailed ? <p className="viewer-message" role="alert">{product.name} could not load. Return to NexTech to try again.</p>
+            : !ready && <p className="viewer-message" role="status">Loading {product.name}…</p>}
         </div>
         <div className="product-toolbar">
           <p role="status">{instructions[mode]}</p>
@@ -179,11 +196,11 @@ function ProductViewerSession({ product, onReturnToShowroom }: ViewerProps) {
               </button>
             ) : (
               <>
-                <button disabled={!ready || mode !== 'inspection'}
+                <button disabled={!ready || sceneFailed || mode !== 'inspection'}
                   onClick={() => { stopRotation(); setReset(value => value + 1) }}>
                   Reset Camera
                 </button>
-                <button disabled={!ready || mode !== 'inspection' || reducedMotion} aria-pressed={rotating && !reducedMotion}
+                <button disabled={!ready || sceneFailed || mode !== 'inspection' || reducedMotion} aria-pressed={rotating && !reducedMotion}
                   title={reducedMotion ? 'Disabled by your reduced-motion preference' : undefined}
                   onClick={() => setRotating(value => !value)}>Auto-rotate</button>
                 {!onReturnToShowroom && <button ref={exitButton} className="product-primary"
