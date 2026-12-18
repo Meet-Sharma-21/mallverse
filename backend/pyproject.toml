@@ -1,0 +1,24 @@
+[project]
+name = "mallverse-backend"
+version = "0.1.0"
+description = "MallVerse catalogue backend"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "fastapi==0.168.3",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "python-dotenv==1.2.4",
+    "uvicorn==0.58.0",
+    "SQLAlchemy==2.1.10",
+    "alembic==1.20.1",
+    "psycopg[binary]==3.3.10",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0", "httpx2==2.18.1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: requires the dedicated migrated MallVerse test database"]
+addopts = "-m 'not integration'"
