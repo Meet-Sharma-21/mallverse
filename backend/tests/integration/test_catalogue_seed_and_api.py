@@ -1,12 +1,13 @@
 """Integration tests for transactional seeding and read-only catalogue APIs on mallverse_test."""
 
 from dataclasses import dataclass, field
+import logging
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import Connection, func, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app.catalogue.models import (
     Category,
@@ -22,7 +23,7 @@ from app.catalogue.models import (
 from app.catalogue.seed import SeedConflictError, seed_catalogue
 from app.catalogue.seed_data import FLOOR_SEEDS, PRODUCT_SEEDS, STORE_SEEDS
 from app.config import load_settings
-from app.db import CATALOGUE_TABLES, create_runtime_engine
+from app.db import CATALOGUE_TABLES, create_runtime_engine, get_db_session
 from app.main import create_app
 from app.migration_access import migration_connection
 
@@ -595,3 +596,368 @@ def test_seeded_runtime_role_denies_mutations_and_health_passes(api_client):
                     sp.rollback()
     finally:
         engine.dispose()
+
+
+def test_multi_variant_aggregation_and_variant_media_isolation(seeded_test_db, db_fixture, api_client):
+    token = uuid4().hex[:8]
+    code = f"ELEC-MV-{token}"
+
+    with seeded_test_db.begin():
+        mall_id = seeded_test_db.scalar(select(Mall.id).where(Mall.slug == "mallverse"))
+        nextech_id = seeded_test_db.scalar(select(Store.id).where(Store.mall_id == mall_id, Store.slug == "nextech"))
+        cat_id = seeded_test_db.scalar(select(Category.id).where(Category.mall_id == mall_id, Category.slug == "electronics"))
+
+        prod_id = db_fixture.insert(
+            Product,
+            mall_id=mall_id,
+            category_id=cat_id,
+            product_code=code,
+            name=f"Multi Variant Studio Unit {token}",
+            description="Multi-variant aggregation test item",
+            status="published",
+        )
+        v_high = db_fixture.insert(
+            ProductVariant,
+            mall_id=mall_id,
+            product_id=prod_id,
+            sku=f"{code}-A-HIGH",
+            label="Obsidian Pro",
+            attributes={"finish": "obsidian"},
+            status="published",
+        )
+        v_low = db_fixture.insert(
+            ProductVariant,
+            mall_id=mall_id,
+            product_id=prod_id,
+            sku=f"{code}-B-LOW",
+            label="Silver Standard",
+            attributes={"finish": "silver"},
+            status="published",
+        )
+        v_tie = db_fixture.insert(
+            ProductVariant,
+            mall_id=mall_id,
+            product_id=prod_id,
+            sku=f"{code}-C-TIE",
+            label="Champagne Standard",
+            attributes={"finish": "champagne"},
+            status="published",
+        )
+        # Draft variant and published-but-unlisted variant must never contribute to public counts/price
+        v_draft = db_fixture.insert(
+            ProductVariant,
+            mall_id=mall_id,
+            product_id=prod_id,
+            sku=f"{code}-D-DRAFT",
+            label="Draft Proto",
+            attributes={},
+            status="draft",
+        )
+        v_unlisted = db_fixture.insert(
+            ProductVariant,
+            mall_id=mall_id,
+            product_id=prod_id,
+            sku=f"{code}-E-UNLISTED",
+            label="Unlisted",
+            attributes={},
+            status="published",
+        )
+
+        l_high = db_fixture.insert(StoreListing, mall_id=mall_id, store_id=nextech_id, variant_id=v_high, price_minor=500000, currency="INR", status="published")
+        l_low = db_fixture.insert(StoreListing, mall_id=mall_id, store_id=nextech_id, variant_id=v_low, price_minor=200000, currency="INR", status="published")
+        l_tie = db_fixture.insert(StoreListing, mall_id=mall_id, store_id=nextech_id, variant_id=v_tie, price_minor=200000, currency="INR", status="published")
+        l_draft = db_fixture.insert(StoreListing, mall_id=mall_id, store_id=nextech_id, variant_id=v_draft, price_minor=1000, currency="INR", status="published")
+        l_unlisted = db_fixture.insert(StoreListing, mall_id=mall_id, store_id=nextech_id, variant_id=v_unlisted, price_minor=500, currency="INR", status="draft")
+
+        db_fixture.insert(Inventory, mall_id=mall_id, listing_id=l_high, on_hand=5, reserved=1)      # avail = 4
+        db_fixture.insert(Inventory, mall_id=mall_id, listing_id=l_low, on_hand=6, reserved=2)       # avail = 4
+        db_fixture.insert(Inventory, mall_id=mall_id, listing_id=l_tie, on_hand=3, reserved=0)       # avail = 3
+        db_fixture.insert(Inventory, mall_id=mall_id, listing_id=l_draft, on_hand=50, reserved=0)    # excluded
+        db_fixture.insert(Inventory, mall_id=mall_id, listing_id=l_unlisted, on_hand=40, reserved=0) # excluded
+
+        # Media: variant-specific (M_HIGH has lower sort_order=0 than M_LOW=1 to prove M_HIGH never leaks onto V_LOW),
+        # shared (sort_order=5), and excluded draft/unlisted/preview traps
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=v_high, kind="image", asset_key=f"models/electronics/mv-{token}-high.png", licence_ref="REF-HIGH", sort_order=0, publication_status="published")
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=v_low, kind="image", asset_key=f"models/electronics/mv-{token}-low.png", licence_ref="REF-LOW", sort_order=1, publication_status="published")
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=None, kind="model_3d", asset_key=f"models/electronics/mv-{token}-shared.glb", licence_ref="REF-SHARED", sort_order=5, publication_status="published")
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=v_draft, kind="image", asset_key=f"models/electronics/mv-{token}-draftvar.png", licence_ref="REF-DRAFT", sort_order=0, publication_status="published")
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=v_unlisted, kind="image", asset_key=f"models/electronics/mv-{token}-unlisted.png", licence_ref="REF-UNLISTED", sort_order=0, publication_status="published")
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=None, kind="model_3d", asset_key="__premium-preview/published-preview-trap.glb", licence_ref="TRAP-LIC", sort_order=0, publication_status="published")
+        db_fixture.insert(ProductMedia, mall_id=mall_id, product_id=prod_id, variant_id=v_low, kind="image", asset_key=f"models/electronics/mv-{token}-unlicensed.png", licence_ref=None, sort_order=0, publication_status="draft")
+
+    list_resp = api_client.get(f"/api/v1/malls/mallverse/products?q={code}")
+    assert list_resp.status_code == 200
+    items = list_resp.json()["items"]
+    assert len(items) == 1
+    card = items[0]
+    assert card["price"] == {"amount_minor": 200000, "currency": "INR"}
+    assert card["availability"] == {"in_stock": True, "available_quantity": 11}
+    assert card["variant_count"] == 3
+    assert card["default_variant_sku"] == f"{code}-B-LOW"
+    assert card["listing_id"] == str(l_low)
+    assert card["primary_media"]["asset_key"] == f"models/electronics/mv-{token}-low.png"
+
+    detail_resp = api_client.get(f"/api/v1/malls/mallverse/stores/nextech/products/{code}")
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert detail["price"] == {"amount_minor": 200000, "currency": "INR"}
+    assert detail["availability"] == {"in_stock": True, "available_quantity": 11}
+    assert [m["asset_key"] for m in detail["media"]] == [
+        f"models/electronics/mv-{token}-high.png",
+        f"models/electronics/mv-{token}-low.png",
+        f"models/electronics/mv-{token}-shared.glb",
+    ]
+    assert [v["sku"] for v in detail["variants"]] == [f"{code}-A-HIGH", f"{code}-B-LOW", f"{code}-C-TIE"]
+    by_sku = {v["sku"]: v for v in detail["variants"]}
+    assert [m["asset_key"] for m in by_sku[f"{code}-A-HIGH"]["media"]] == [
+        f"models/electronics/mv-{token}-high.png",
+        f"models/electronics/mv-{token}-shared.glb",
+    ]
+    assert [m["asset_key"] for m in by_sku[f"{code}-B-LOW"]["media"]] == [
+        f"models/electronics/mv-{token}-low.png",
+        f"models/electronics/mv-{token}-shared.glb",
+    ]
+    assert [m["asset_key"] for m in by_sku[f"{code}-C-TIE"]["media"]] == [
+        f"models/electronics/mv-{token}-shared.glb",
+    ]
+
+    variants_resp = api_client.get(f"/api/v1/malls/mallverse/stores/nextech/products/{code}/variants")
+    assert variants_resp.status_code == 200
+    assert variants_resp.json()["items"] == detail["variants"]
+
+
+def test_planned_and_archived_malls_are_isolated(seeded_test_db, db_fixture, api_client):
+    token = uuid4().hex[:8]
+    inactive_specs = [
+        (f"plan-mall-{token}", "planned"),
+        (f"arch-mall-{token}", "archived"),
+    ]
+    created_items: list[tuple[str, str, str]] = []
+
+    with seeded_test_db.begin():
+        for mall_slug, mall_status in inactive_specs:
+            m_id = db_fixture.insert(Mall, slug=mall_slug, name=mall_slug.title(), status=mall_status, currency="INR", timezone="Asia/Kolkata")
+            f_id = db_fixture.insert(Floor, mall_id=m_id, code="G", ordinal=0, name="Arrival")
+            store_slug = f"store-{mall_status}-{token}"
+            s_id = db_fixture.insert(Store, mall_id=m_id, floor_id=f_id, slug=store_slug, name="Active Store", status="active")
+            c_id = db_fixture.insert(Category, mall_id=m_id, slug="electronics", name="Electronics")
+            p_code = f"INACT-{mall_status.upper()}-{token}"
+            p_id = db_fixture.insert(Product, mall_id=m_id, category_id=c_id, product_code=p_code, name="Hidden Mall Item", status="published")
+            v_id = db_fixture.insert(ProductVariant, mall_id=m_id, product_id=p_id, sku=f"{p_code}-DEF", label="Std", attributes={}, status="published")
+            l_id = db_fixture.insert(StoreListing, mall_id=m_id, store_id=s_id, variant_id=v_id, price_minor=10000, currency="INR", status="published")
+            db_fixture.insert(Inventory, mall_id=m_id, listing_id=l_id, on_hand=5, reserved=0)
+            created_items.append((mall_slug, store_slug, p_code))
+
+    malls_resp = api_client.get("/api/v1/malls")
+    assert malls_resp.status_code == 200
+    assert [m["slug"] for m in malls_resp.json()["items"]] == ["mallverse"]
+
+    mv_codes = {i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products").json()["items"]}
+    for mall_slug, store_slug, p_code in created_items:
+        assert p_code not in mv_codes
+        for endpoint in (
+            f"/api/v1/malls/{mall_slug}/floors",
+            f"/api/v1/malls/{mall_slug}/stores",
+            f"/api/v1/malls/{mall_slug}/products",
+            f"/api/v1/malls/{mall_slug}/stores/{store_slug}/products/{p_code}",
+            f"/api/v1/malls/{mall_slug}/stores/{store_slug}/products/{p_code}/variants",
+        ):
+            r = api_client.get(endpoint)
+            assert r.status_code == 404
+            assert r.headers["Content-Type"] == "application/problem+json"
+            assert r.json()["code"] == "mall_not_found"
+            assert r.json()["request_id"] == r.headers["X-Request-ID"]
+
+
+def test_cursor_pagination_all_sorts_ties_and_invalid_scopes(seeded_test_db, db_fixture, api_client):
+    token = uuid4().hex[:8]
+    mall_slug = f"cur-mall-{token}"
+
+    # 6 items across 2 active stores with deliberate duplicate prices and duplicate names to verify tie-breakers
+    dataset = [
+        ("store-a", "P-A1", "Shared Name", 50000),
+        ("store-b", "P-B1", "Shared Name", 50000),
+        ("store-a", "P-A2", "Alpha Gear", 50000),
+        ("store-b", "P-B2", "Beta Gear", 150000),
+        ("store-a", "P-A3", "Gamma Gear", 250000),
+        ("store-b", "P-B3", "Zeta Gear", 10000),
+    ]
+
+    with seeded_test_db.begin():
+        m_id = db_fixture.insert(Mall, slug=mall_slug, name="Cursor QA Mall", status="active", currency="INR", timezone="Asia/Kolkata")
+        f_id = db_fixture.insert(Floor, mall_id=m_id, code="G", ordinal=0, name="Arrival")
+        s_ids = {
+            "store-a": db_fixture.insert(Store, mall_id=m_id, floor_id=f_id, slug="store-a", name="Store A", status="active"),
+            "store-b": db_fixture.insert(Store, mall_id=m_id, floor_id=f_id, slug="store-b", name="Store B", status="active"),
+        }
+        c_id = db_fixture.insert(Category, mall_id=m_id, slug="electronics", name="Electronics")
+        for store_slug, code, name, price in dataset:
+            p_id = db_fixture.insert(Product, mall_id=m_id, category_id=c_id, product_code=code, name=name, status="published")
+            v_id = db_fixture.insert(ProductVariant, mall_id=m_id, product_id=p_id, sku=f"{code}-DEF", label="Standard", attributes={}, status="published")
+            l_id = db_fixture.insert(StoreListing, mall_id=m_id, store_id=s_ids[store_slug], variant_id=v_id, price_minor=price, currency="INR", status="published")
+            db_fixture.insert(Inventory, mall_id=m_id, listing_id=l_id, on_hand=5, reserved=0)
+
+    expected_orders = {
+        "product_code_asc": sorted(dataset, key=lambda row: (row[1], row[0])),
+        "name_asc": sorted(dataset, key=lambda row: (row[2], row[0], row[1])),
+        "price_asc": sorted(dataset, key=lambda row: (row[3], row[0], row[1])),
+        "price_desc": sorted(dataset, key=lambda row: (-row[3], row[0], row[1])),
+    }
+
+    for sort_mode, expected_seq in expected_orders.items():
+        collected: list[tuple[str, str]] = []
+        cursor: str | None = None
+        for page_index in range(3):
+            url = f"/api/v1/malls/{mall_slug}/products?sort={sort_mode}&limit=2"
+            if cursor:
+                url += f"&cursor={cursor}"
+            resp = api_client.get(url)
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["pagination"]["limit"] == 2
+            assert body["pagination"]["has_more"] is (page_index < 2)
+            for item in body["items"]:
+                collected.append((item["store"]["slug"], item["product_code"]))
+            if cursor:
+                other_sort = "product_code_asc" if sort_mode != "product_code_asc" else "price_asc"
+                for bad_url in (
+                    f"/api/v1/malls/{mall_slug}/products?sort={other_sort}&limit=2&cursor={cursor}",
+                    f"/api/v1/malls/{mall_slug}/products?sort={sort_mode}&q=Shared&limit=2&cursor={cursor}",
+                    f"/api/v1/malls/mallverse/products?sort={sort_mode}&limit=2&cursor={cursor}",
+                ):
+                    bad = api_client.get(bad_url)
+                    assert bad.status_code == 422
+                    assert bad.json()["code"] == "invalid_cursor"
+                    assert bad.json()["request_id"] == bad.headers["X-Request-ID"]
+            cursor = body["pagination"]["next_cursor"]
+
+        assert cursor is None
+        assert collected == [(r[0], r[1]) for r in expected_seq]
+
+    for bad_cur in ("not_base64!", "abcde"):
+        r = api_client.get(f"/api/v1/malls/{mall_slug}/products?cursor={bad_cur}")
+        assert r.status_code == 422
+        assert r.json()["code"] == "invalid_cursor"
+
+
+def test_search_variants_wildcards_and_live_api_boundaries(seeded_test_db, db_fixture, api_client, caplog):
+    token = uuid4().hex[:8]
+    c_alpha = f"ELEC-SRCH-{token}-A"
+    c_beta = f"ELEC-SRCH-{token}-B"
+
+    with seeded_test_db.begin():
+        mall_id = seeded_test_db.scalar(select(Mall.id).where(Mall.slug == "mallverse"))
+        nextech_id = seeded_test_db.scalar(select(Store.id).where(Store.mall_id == mall_id, Store.slug == "nextech"))
+        cat_id = seeded_test_db.scalar(select(Category.id).where(Category.mall_id == mall_id, Category.slug == "electronics"))
+
+        for code, name, desc, price in (
+            (c_alpha, f"Studio 100% Acoustic_Alpha\\Beta {token}", "Reference Spatial Audio monitor", 210000),
+            (c_beta, f"Portable Amplifier {token}", "Compact Spatial Audio DAC stage", 110000),
+        ):
+            p_id = db_fixture.insert(Product, mall_id=mall_id, category_id=cat_id, product_code=code, name=name, description=desc, status="published")
+            v_id = db_fixture.insert(ProductVariant, mall_id=mall_id, product_id=p_id, sku=f"{code}-DEF", label="Std", attributes={}, status="published")
+            l_id = db_fixture.insert(StoreListing, mall_id=mall_id, store_id=nextech_id, variant_id=v_id, price_minor=price, currency="INR", status="published")
+            db_fixture.insert(Inventory, mall_id=mall_id, listing_id=l_id, on_hand=3, reserved=0)
+
+    # Case-insensitive name, code, and description matching
+    assert {i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products?q=headphones").json()["items"]} == {"ELEC-HP-001"}
+    assert [i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products?q=elec-lp-001").json()["items"]] == ["ELEC-LP-001"]
+    desc_matches = [i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products?q=spatial%20audio").json()["items"]]
+    assert desc_matches == [c_alpha, c_beta]
+
+    # Leading/trailing whitespace normalization preserves cursor compatibility
+    p1 = api_client.get("/api/v1/malls/mallverse/products?q=%20%20Spatial%20Audio%20%20&limit=1")
+    assert p1.status_code == 200
+    assert p1.json()["pagination"]["has_more"] is True
+    cur = p1.json()["pagination"]["next_cursor"]
+    p2 = api_client.get(f"/api/v1/malls/mallverse/products?q=Spatial%20Audio&limit=1&cursor={cur}")
+    assert p2.status_code == 200
+    assert [p1.json()["items"][0]["product_code"], p2.json()["items"][0]["product_code"]] == [c_alpha, c_beta]
+    assert p2.json()["pagination"]["has_more"] is False
+
+    # Literal LIKE wildcard characters %, _, \ match only the literal target
+    assert [i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products?q=100%25").json()["items"]] == [c_alpha]
+    assert [i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products?q=Acoustic_Alpha").json()["items"]] == [c_alpha]
+    assert [i["product_code"] for i in api_client.get("/api/v1/malls/mallverse/products?q=Alpha%5CBeta").json()["items"]] == [c_alpha]
+
+    # Empty result & search length bounds
+    assert api_client.get("/api/v1/malls/mallverse/products?q=definitely-absent-xyz").json()["items"] == []
+    assert api_client.get(f"/api/v1/malls/mallverse/products?q={'a' * 80}").status_code == 200
+    assert api_client.get(f"/api/v1/malls/mallverse/products?q={'a' * 81}").status_code == 422
+    assert api_client.get("/api/v1/malls/mallverse/products?q=%20%20%20").status_code == 422
+
+    # Live limit, sort, store status boundaries & request ID integrity
+    lim1 = api_client.get("/api/v1/malls/mallverse/products?limit=1", headers={"X-Request-ID": "forged-req"})
+    assert lim1.status_code == 200
+    assert lim1.headers["X-Request-ID"] != "forged-req"
+    assert len(lim1.json()["items"]) == 1
+    assert lim1.json()["pagination"]["has_more"] is True
+
+    lim100 = api_client.get("/api/v1/malls/mallverse/products?limit=100")
+    assert lim100.status_code == 200
+    assert lim100.json()["pagination"] == {"limit": 100, "has_more": False, "next_cursor": None}
+
+    for invalid_url in (
+        "/api/v1/malls/mallverse/products?limit=0",
+        "/api/v1/malls/mallverse/products?limit=101",
+        "/api/v1/malls/mallverse/products?sort=invalid_sort",
+        "/api/v1/malls/mallverse/stores?status=archived",
+        "/api/v1/malls/mallverse/stores?status=invalid",
+    ):
+        err_resp = api_client.get(invalid_url, headers={"X-Request-ID": "forged-err"})
+        assert err_resp.status_code == 422
+        assert err_resp.headers["Content-Type"] == "application/problem+json"
+        assert err_resp.json()["code"] == "invalid_request"
+        assert err_resp.json()["request_id"] == err_resp.headers["X-Request-ID"] != "forged-err"
+
+    # Controlled fault injection verifying 503 redaction without touching live PostgreSQL cluster
+    canary = "secret-live-fault-canary-value"
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        fault_app = create_app(load_settings("test"))
+
+        def broken_session():
+            raise OperationalError("SELECT password FROM pg_authid", {"secret": canary}, Exception(canary))
+
+        fault_app.dependency_overrides[get_db_session] = broken_session
+        with TestClient(fault_app) as fault_client:
+            fault_resp = fault_client.get("/api/v1/malls/mallverse/products", headers={"X-Request-ID": "forged-503"})
+            assert fault_resp.status_code == 503
+            assert fault_resp.headers["Content-Type"] == "application/problem+json"
+            assert fault_resp.json()["code"] == "service_not_ready"
+            assert fault_resp.json()["request_id"] == fault_resp.headers["X-Request-ID"] != "forged-503"
+            assert canary not in fault_resp.text + caplog.text
+            assert "SELECT password" not in fault_resp.text + caplog.text
+            assert fault_client.get("/api/v1/health/live").json() == {"status": "live"}
+
+
+def test_seed_mid_run_conflict_rolls_back_earlier_inserts(seeded_test_db):
+    with seeded_test_db.begin() as tx:
+        try:
+            hp_prod_id = seeded_test_db.scalar(select(Product.id).where(Product.product_code == "ELEC-HP-001"))
+            hp_var_id = seeded_test_db.scalar(
+                select(ProductVariant.id).where(ProductVariant.product_id == hp_prod_id, ProductVariant.sku == "ELEC-HP-001-DEFAULT"),
+            )
+            hp_listing_id = seeded_test_db.scalar(
+                select(StoreListing.id).where(StoreListing.variant_id == hp_var_id),
+            )
+            # Delete Item #0 (ELEC-HP-001) listing/inventory so seed_catalogue inserts them,
+            # then corrupt Item #5 (ELEC-TV-001) SKU ownership to force failure mid-seed.
+            seeded_test_db.execute(Inventory.__table__.delete().where(Inventory.listing_id == hp_listing_id))
+            seeded_test_db.execute(StoreListing.__table__.delete().where(StoreListing.id == hp_listing_id))
+            seeded_test_db.execute(
+                ProductVariant.__table__.update()
+                .where(ProductVariant.sku == "ELEC-TV-001-DEFAULT")
+                .values(product_id=hp_prod_id),
+            )
+
+            with pytest.raises(SeedConflictError, match="ELEC-TV-001-DEFAULT"):
+                seed_catalogue(seeded_test_db)
+
+            # Earlier inserts from Item #0 inside the failed savepoint must be rolled back completely
+            recreated_listing = seeded_test_db.scalar(
+                select(StoreListing.id).where(StoreListing.variant_id == hp_var_id),
+            )
+            assert recreated_listing is None
+        finally:
+            tx.rollback()

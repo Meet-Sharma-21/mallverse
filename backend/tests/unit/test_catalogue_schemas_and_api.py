@@ -12,8 +12,10 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
 from app.catalogue import queries
+from app.catalogue import seed as seed_module
 from app.catalogue.models import Product, Store
 from app.catalogue.queries import (
+    MAX_SEARCH_LENGTH,
     ProductCursorPayload,
     ProductListFilters,
     decode_product_cursor,
@@ -32,15 +34,16 @@ from app.catalogue.schemas import (
     ProductStoreRef,
     ProductSummary,
 )
-from app.catalogue.seed import _validate_seed_definitions
+from app.catalogue.seed import SeedConflictError, SeedReport, _validate_seed_definitions, _verify_schema_revision
 from app.catalogue.seed_data import (
     CATEGORY_SEEDS,
+    CommercialProductSeed,
     FLOOR_SEEDS,
     MALL_SEED,
     PRODUCT_SEEDS,
     STORE_SEEDS,
 )
-from app.config import Settings
+from app.config import ConfigurationError, Settings
 from app.db import get_db_session
 from app.errors import ProblemError
 from app.main import create_app
@@ -400,3 +403,138 @@ def test_products_endpoint_forwards_normalized_filters_and_serializes_listing_id
     payload = resp.json()
     assert payload["items"][0]["listing_id"] == str(sample_listing_id)
     assert payload["items"][0]["price"] == {"amount_minor": 249900, "currency": "INR"}
+
+
+def test_search_length_exact_boundary():
+    exact_80 = "x" * MAX_SEARCH_LENGTH
+    assert normalize_search_query(exact_80) == exact_80
+    assert normalize_search_query(f"  {exact_80}  ") == exact_80
+
+    with pytest.raises(ProblemError) as err:
+        normalize_search_query("x" * (MAX_SEARCH_LENGTH + 1))
+    assert err.value.status == 422
+    assert err.value.code == "invalid_request"
+
+
+@pytest.mark.parametrize("target", ["test", "development"])
+def test_seed_cli_valid_target_succeeds(monkeypatch, capsys, target):
+    seen_targets: list[str] = []
+    fake_conn = MagicMock()
+
+    class _CM:
+        def __enter__(self):
+            return fake_conn
+
+        def __exit__(self, *_exc):
+            return False
+
+    def fake_mig_conn(env: str):
+        seen_targets.append(env)
+        return _CM()
+
+    monkeypatch.setattr(seed_module, "migration_connection", fake_mig_conn)
+    monkeypatch.setattr(
+        seed_module,
+        "seed_catalogue",
+        lambda _conn: SeedReport(mall_slug="mallverse", inserted={"malls": 1}, existing={"stores": 20}),
+    )
+
+    rc = seed_module.main(["--target", target])
+    assert rc == 0
+    assert seen_targets == [target]
+    out, err = capsys.readouterr()
+    assert f"Seed completed ({target}, mall=mallverse)" in out
+    assert err == ""
+
+
+@pytest.mark.parametrize("argv", [[], ["--target", "production"], ["--target", "staging"]])
+def test_seed_cli_rejects_invalid_or_missing_target(argv):
+    with pytest.raises(SystemExit) as exc:
+        seed_module.main(argv)
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("exc_factory", "expected_prefix"),
+    [
+        (lambda: ConfigurationError("Use an interactive Terminal for the hidden migration password prompt."), "Seed aborted (test)"),
+        (lambda: SeedConflictError("Expected Alembic revision '0001_catalogue'."), "Seed aborted (test)"),
+    ],
+)
+def test_seed_cli_handles_configuration_and_conflict_errors(monkeypatch, capsys, exc_factory, expected_prefix):
+    def raise_err(_env: str):
+        raise exc_factory()
+
+    monkeypatch.setattr(seed_module, "migration_connection", raise_err)
+    rc = seed_module.main(["--target", "test"])
+    assert rc == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert expected_prefix in err
+
+
+def test_seed_cli_redacts_sqlalchemy_errors(monkeypatch, capsys):
+    secret = "secret-migrator-password-do-not-leak"
+
+    class _CM:
+        def __enter__(self):
+            return MagicMock()
+
+        def __exit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(seed_module, "migration_connection", lambda _env: _CM())
+
+    def fail_seed(_conn):
+        raise OperationalError("INSERT INTO mallverse.malls", {"password": secret}, Exception(secret))
+
+    monkeypatch.setattr(seed_module, "seed_catalogue", fail_seed)
+    rc = seed_module.main(["--target", "test"])
+    assert rc == 1
+    out, err = capsys.readouterr()
+    assert "Seed failed (test): OperationalError" in err
+    assert secret not in out + err
+    assert "INSERT INTO" not in out + err
+
+
+@pytest.mark.parametrize(
+    "bad_override",
+    [
+        {"asset_key": "__premium-preview/premium-laptop.glb"},
+        {"licence_ref": ""},
+        {"reserved": 1},
+        {"price_minor": -5},
+        {"on_hand": -1},
+    ],
+)
+def test_validate_seed_definitions_rejects_unsafe_or_invalid_items(monkeypatch, bad_override):
+    base = PRODUCT_SEEDS[0]
+    bad_item = CommercialProductSeed(
+        product_code=base.product_code,
+        name=base.name,
+        category_slug=base.category_slug,
+        store_slug=base.store_slug,
+        variant_sku=base.variant_sku,
+        variant_label=base.variant_label,
+        price_minor=bad_override.get("price_minor", base.price_minor),
+        on_hand=bad_override.get("on_hand", base.on_hand),
+        reserved=bad_override.get("reserved", base.reserved),
+        asset_key=bad_override.get("asset_key", base.asset_key),
+        licence_ref=bad_override.get("licence_ref", base.licence_ref),
+        alt_text=base.alt_text,
+    )
+    monkeypatch.setattr(seed_module, "PRODUCT_SEEDS", (bad_item,))
+    with pytest.raises(SeedConflictError):
+        _validate_seed_definitions()
+
+
+def test_verify_schema_revision_rejects_uninitialized_or_mismatched_revision():
+    conn_missing = MagicMock()
+    conn_missing.scalar.side_effect = OperationalError("SELECT", None, Exception("missing table"))
+    with pytest.raises(SeedConflictError, match="not initialized"):
+        _verify_schema_revision(conn_missing)
+
+    conn_wrong = MagicMock()
+    conn_wrong.scalar.return_value = "0002_future"
+    with pytest.raises(SeedConflictError, match="0001_catalogue"):
+        _verify_schema_revision(conn_wrong)
