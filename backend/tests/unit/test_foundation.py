@@ -82,7 +82,16 @@ def test_liveness_docs_and_openapi_do_not_open_database_connections(client):
     assert test_client.get("/api/v1/health/live").json() == {"status": "live"}
     assert test_client.get("/docs").status_code == 200
     schema = test_client.get("/openapi.json").json()
-    assert set(schema["paths"]) == {"/api/v1/health/live", "/api/v1/health/ready"}
+    assert set(schema["paths"]) == {
+        "/api/v1/health/live",
+        "/api/v1/health/ready",
+        "/api/v1/malls",
+        "/api/v1/malls/{mall}/floors",
+        "/api/v1/malls/{mall}/stores",
+        "/api/v1/malls/{mall}/products",
+        "/api/v1/malls/{mall}/stores/{store}/products/{product_code}",
+        "/api/v1/malls/{mall}/stores/{store}/products/{product_code}/variants",
+    }
     assert "503" in schema["paths"]["/api/v1/health/ready"]["get"]["responses"]
     engine.connect.assert_not_called()
 

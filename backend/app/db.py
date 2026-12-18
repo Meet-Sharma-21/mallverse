@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+
+from fastapi import Request
 from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,6 +20,15 @@ def create_runtime_engine(settings: Settings) -> Engine:
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, autoflush=False)
+
+
+def get_db_session(request: Request) -> Iterator[Session]:
+    """Yield a read-only database session and always roll back on exit."""
+    with request.app.state.sessions() as session:
+        try:
+            yield session
+        finally:
+            session.rollback()
 
 
 def catalogue_is_ready(connection: Connection, settings: Settings) -> bool:

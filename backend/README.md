@@ -38,7 +38,7 @@ Apply the migration to **mallverse_test** first. Alembic prompts for `mallverse_
 .venv/bin/python -m pytest -q -m integration -s
 ```
 
-Expect revision `0001_catalogue (head)`. The test command uses the test application settings for API and access checks. It prompts for the test migration password once for constraint checks. Those checks insert synthetic rows inside a rolled-back transaction. The tests assume the dedicated test catalogue is empty.
+Expect revision `0001_catalogue (head)`. The test command uses the test application settings for API and access checks. It prompts for the test migration password once for constraint, seed, and fixture setup checks. Synthetic adversarial rows use isolated transactions or deterministic cleanup in `mallverse_test` so the test database remains isolated from development.
 
 ## Apply to development after test verification
 
@@ -56,4 +56,27 @@ MV_PGBIN="$(/opt/homebrew/bin/brew --prefix postgresql@17)/bin"
 "$MV_PGBIN/pg_ctl" -D "$PWD/backend/.pgdata" -l "$PWD/backend/.pgdata/server.log" -w start
 ```
 
-This migration creates schema objects only. NexTech catalogue data is scheduled for the next approved milestone.
+If you are ready for Phase 12.1C, seed the explicit demonstration catalogue into `mallverse_test` first, then run integration tests, and finally seed `mallverse_dev`.
+
+## Demonstration catalogue & read-only APIs (Phase 12.1C)
+
+The commercial catalogue endpoints expose curated **demonstration data** only (`INR` integer minor-unit pricing and initial stock figures for `mallverse` / `nextech` are fictional and do not represent live merchant feeds).
+
+- `GET /api/v1/malls`
+- `GET /api/v1/malls/{mall}/floors`
+- `GET /api/v1/malls/{mall}/stores` (`?floor=`, `?status=active|planned`)
+- `GET /api/v1/malls/{mall}/products` (`?q=`, `?category=`, `?store=`, `?in_stock=`, `?sort=`, `?limit=`, `?cursor=`)
+- `GET /api/v1/malls/{mall}/stores/{store}/products/{product_code}`
+- `GET /api/v1/malls/{mall}/stores/{store}/products/{product_code}/variants`
+
+### Explicit catalogue seeding
+
+Runtime application roles (`mallverse_dev_app`, `mallverse_test_app`) stay `SELECT`-only and FastAPI never runs database seeds on startup. Execute the repeatable, idempotent seed explicitly from `backend/` using the schema-owner role (`mallverse_test_migrator` first, then `mallverse_dev_migrator`):
+
+```sh
+.venv/bin/python -m app.catalogue.seed --target test
+.venv/bin/python -m pytest -q -m integration -s
+.venv/bin/python -m app.catalogue.seed --target development
+```
+
+Re-running `app.catalogue.seed` preserves existing prices, stock/reserved inventory counts, and manually updated publication statuses without creating duplicate rows or media records. Integration tests isolate synthetic records to `mallverse_test` and validate schema, constraints, role restrictions (`42501`), and API behavior cleanly.

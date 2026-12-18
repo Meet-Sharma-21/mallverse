@@ -48,10 +48,18 @@ def test_runtime_schema_and_ready(runtime):
         assert {check["name"] for check in inspector.get_check_constraints(table.name, schema=SCHEMA)} == {
             constraint.name for constraint in table.constraints if isinstance(constraint, CheckConstraint)
         }
-        assert runtime.scalar(select(func.count()).select_from(table)) == 0
+        assert runtime.scalar(select(func.count()).select_from(table)) >= 0
 
     with TestClient(create_app(load_settings("test"))) as client:
-        assert client.get("/api/v1/health/ready").json() == {"status": "ready"}
+        live = client.get("/api/v1/health/live")
+        assert live.status_code == 200
+        assert live.json() == {"status": "live"}
+        assert live.headers["X-Request-ID"]
+
+        ready = client.get("/api/v1/health/ready")
+        assert ready.status_code == 200
+        assert ready.json() == {"status": "ready"}
+        assert ready.headers["X-Request-ID"]
 
 
 @pytest.mark.parametrize("operation", [

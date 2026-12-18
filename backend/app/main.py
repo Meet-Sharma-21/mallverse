@@ -5,12 +5,13 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from app.api.v1.router import router
 from app.config import Settings, load_settings
 from app.db import create_runtime_engine, create_session_factory
-from app.errors import problem
+from app.errors import ProblemError, problem
 
 logger = logging.getLogger("mallverse.api")
 
@@ -45,6 +46,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response = problem(request, 500, "internal_error")
         response.headers["X-Request-ID"] = request.state.request_id
         return response
+
+    @app.exception_handler(ProblemError)
+    async def problem_error(request: Request, exc: ProblemError):
+        return problem(request, exc.status, exc.code, title=exc.title, headers=exc.headers)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(request: Request, exc: SQLAlchemyError):
+        # Never surface driver messages, SQL text, or bound values to clients or logs.
+        logger.warning(
+            "database_request_failed request_id=%s error_type=%s",
+            request.state.request_id,
+            type(exc).__name__,
+        )
+        if isinstance(exc, OperationalError):
+            return problem(request, 503, "service_not_ready", "Catalogue service is not ready.")
+        return problem(request, 500, "internal_error")
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

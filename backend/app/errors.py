@@ -13,6 +13,23 @@ class Problem(BaseModel):
     request_id: str
 
 
+class ProblemError(Exception):
+    """Structured domain error rendered as application/problem+json."""
+
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        title: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.status = status
+        self.code = code
+        self.title = title
+        self.headers = headers
+        super().__init__(code)
+
+
 def problem(
     request: Request, status: int, code: str, title: str | None = None,
     headers: dict[str, str] | None = None,
