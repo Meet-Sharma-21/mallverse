@@ -25,6 +25,7 @@
 }
 .zone-product-hint { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.65rem; pointer-events: none; }
 .zone-selection { padding-top: 0; }
+.zone-store-summary { color: #d7bc93; font-size: 0.85rem; }
 .zone-selection-panel:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 0.65rem; padding: 0.3rem 0.3rem 0.3rem 0.75rem; }
 .zone-product-menu > summary { padding: 0.55rem 0.75rem; cursor: pointer; }
 .zone-product-menu > div { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.45rem 0; }

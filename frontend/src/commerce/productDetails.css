@@ -1,0 +1,74 @@
+.product-detail-panel {
+  max-width: min(100%, 42rem);
+  font-size: 0.9rem;
+  color: #ded3c4;
+  overflow-wrap: anywhere;
+}
+
+.product-detail-selector,
+.product-detail-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+  margin-top: 0.35rem;
+}
+
+.product-detail-selector label { color: #ead6bb; }
+
+.product-detail-panel select,
+.product-detail-panel button {
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid #8a7458;
+  border-radius: 0.35rem;
+  background: #25231f;
+  color: #f3ede4;
+  font: inherit;
+}
+
+.product-detail-panel button:enabled,
+.product-detail-more summary { cursor: pointer; }
+.product-detail-panel button:disabled { opacity: 0.65; }
+
+.product-detail-panel :is(select, button, summary):focus-visible {
+  outline: 2px solid #e7c99f;
+  outline-offset: 2px;
+}
+
+.product-detail-status p { margin: 0; color: #f0d6b0; }
+.product-detail-preview { margin: 0.3rem 0 0; }
+.product-detail-more summary { width: fit-content; align-content: center; min-height: 44px; color: #ead6bb; }
+.product-detail-information { line-height: 1.5; }
+.product-detail-information p { margin: 0.4rem 0; white-space: pre-line; }
+.product-detail-information dl {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  gap: 0.25rem 0.8rem;
+  margin: 0.4rem 0;
+}
+.product-detail-information dt { color: #b8b1a7; }
+.product-detail-information dd { margin: 0; }
+.product-detail-attribute { display: contents; }
+
+.product-embedded .product-detail-panel { width: fit-content; }
+.product-embedded .product-detail-panel :is(label, select, button, summary, .product-detail-information) { pointer-events: auto; }
+.product-embedded .product-detail-more[open] .product-detail-information {
+  max-height: min(24svh, 12rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid #625a4e;
+  border-radius: 0.35rem;
+  background: #1f2022f5;
+}
+
+.catalogue-product-detail {
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid #51473c;
+  border-radius: 0.65rem;
+  background: #1a1b1c;
+}
+.catalogue-product-detail h1 { margin: 0; font: 400 clamp(1.8rem, 4vw, 3rem)/1.12 Georgia, serif; }
+.catalogue-product-detail .product-detail-information { margin-top: 0.9rem; }

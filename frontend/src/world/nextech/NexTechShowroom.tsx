@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { NeutralToneMapping } from 'three'
+import { formatStoreStatusLabel, useCommerce } from '../../commerce/index.ts'
 import { lightShowroom } from './lighting'
 import { buildShowroom } from './architecture'
 import { viewpoints, type Viewpoint } from './layout'
@@ -78,6 +79,7 @@ const perspectiveLabels = {
 } as const
 
 export default function NexTechShowroom({ products }: { products: readonly ProductDefinition[] }) {
+  const { getProductView, getStore } = useCommerce()
   const character = useCharacterAsset(nexTechCharacterUrl)
   const [player] = useState(() => createPlayerLocomotion(characterSpawn))
   const [look] = useState(() => createPlayerLook(characterSpawn.yaw))
@@ -108,11 +110,17 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
   const stageMode = mode === 'overview' && closeUp ? 'approaching' : mode
   const canSelect = !cameraBusy && !fading
   const movementEnabled = perspective !== 'overview' && canSelect && productsReady
-  const closeUpName = productCatalogue.find(product => product.id === requested?.productId)?.name
+  const resolveDisplayLabel = (productId: string | undefined) => {
+    if (!productId) return undefined
+    return getProductView(productId).name ?? products.find(product => product.id === productId)?.name
+  }
+  const closeUpName = resolveDisplayLabel(requested?.productId)
   const cancelButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const productMenu = useRef<HTMLElement>(null)
-  const hoveredName = productCatalogue.find(product => product.id === hovered?.productId)?.name
+  const hoveredName = resolveDisplayLabel(hovered?.productId)
+  const hoveredCommerce = hovered ? getProductView(hovered.productId) : null
+  const nextechStore = getStore('nextech')
   const [view, setView] = useState<Viewpoint>('aisle')
   const [revision, setRevision] = useState(0)
   const [images, setImages] = useState<SurfaceImages | null>(null)
@@ -256,7 +264,11 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
               restoredView={restoredView} onMode={setMode} onArrival={onArrival} onUnavailable={onUnavailable} />
           </Canvas> : <p className="zone-message" role="status">Loading showroom materials…</p>}
           <PlayerTouchControls controlsRef={touchControls} enabled={movementEnabled} />
-          {canSelect && hoveredName && <span className="zone-product-hint" aria-hidden="true">{hoveredName}</span>}
+          {canSelect && hoveredName && (
+            <span className="zone-product-hint" aria-hidden="true">
+              {hoveredName}{hoveredCommerce?.priceLabel ? ` · ${hoveredCommerce.priceLabel}` : ''}
+            </span>
+          )}
           {fading && <div className="zone-inspection-fade" aria-hidden="true" />}
         </div>
         {character?.failed && <p role="status">The showroom character could not load.</p>}
@@ -299,15 +311,31 @@ export default function NexTechShowroom({ products }: { products: readonly Produ
           </label>}
         </div>
         <div className="zone-controls zone-selection">
+          {nextechStore && (
+            <span className="zone-store-summary">
+              {nextechStore.name} · Floor {nextechStore.floor.code} · {formatStoreStatusLabel(nextechStore.status)} · {nextechStore.published_product_count} products
+            </span>
+          )}
           {available.length > 0 && <details className="zone-product-menu">
             <summary ref={productMenu}>Choose a product</summary>
             <div>
-              {available.map(item => (
-                <button key={item.displayLocationId} type="button" disabled={!canSelect} aria-pressed={selected === item}
-                  onClick={() => onSelect(item)}>
-                  {productCatalogue.find(product => product.id === item.productId)?.name}
-                </button>
-              ))}
+              {available.map(item => {
+                const commerce = getProductView(item.productId)
+                const label = commerce.name ?? products.find(product => product.id === item.productId)?.name ?? item.productId
+                const shortStock = commerce.stockKind === 'in_stock'
+                  ? `In stock (${commerce.priceLabel ? commerce.priceLabel : 'available'})`
+                  : commerce.stockKind === 'out_of_stock'
+                    ? 'Out of stock'
+                    : commerce.stockKind === 'stale'
+                      ? 'Stale snapshot'
+                      : null
+                return (
+                  <button key={item.displayLocationId} type="button" disabled={!canSelect} aria-pressed={selected === item}
+                    onClick={() => onSelect(item)}>
+                    {label}{commerce.priceLabel ? ` · ${commerce.priceLabel}` : ''}{shortStock && commerce.stockKind !== 'in_stock' ? ` · ${shortStock}` : ''}
+                  </button>
+                )
+              })}
             </div>
           </details>}
           {(requested || mode === 'returning') && <div className="zone-selection-panel">

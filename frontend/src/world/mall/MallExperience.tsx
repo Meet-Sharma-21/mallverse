@@ -24,6 +24,7 @@ import { readExteriorBoundaries } from '../exterior/exteriorBoundaries'
 import { exteriorLayout } from '../exterior/layout'
 import { MallPlayerCamera } from './MallPlayerCamera'
 import { createPortalProbeBlend, createPortalSky, lightingTransition } from './portalLighting'
+import { useCommerce } from '../../commerce/index.ts'
 import ProductViewer from '../../products/ProductViewer'
 import type { ProductDefinition } from '../../products/types'
 import type { ProductSelection } from '../nextech/productSelection'
@@ -579,6 +580,7 @@ function ConnectedWorld({
 }
 
 export default function MallExperience({ products }: { products: readonly ProductDefinition[] }) {
+  const { getProductView } = useCommerce()
   const [perspective, setPerspective] = useState<PlayerPerspective>('third-person')
   const [pointerLockMode, setPointerLockMode] = useState(false)
   const [pointerLocked, setPointerLocked] = useState(false)
@@ -602,6 +604,7 @@ export default function MallExperience({ products }: { products: readonly Produc
   const [shopStatus, setShopStatus] = useState('')
   const [nearby, setNearby] = useState<ReturnType<ConnectedShop['nearby']>>([])
   const [hoverName, setHoverName] = useState('')
+  const [hoveredSelection, setHoveredSelection] = useState<ProductSelection | null>(null)
   const [phase, setPhase] = useState<MallInspectionPhase>('walking')
   const phaseRef = useRef<MallInspectionPhase>('walking')
   const [inspection, setInspection] = useState<{
@@ -629,6 +632,7 @@ export default function MallExperience({ products }: { products: readonly Produc
   const handleShopError = useCallback(() => setShopStatus('NexTech could not open. Switch experiences to try again.'), [])
   const handlePrepareShop = useCallback(() => setPrepareShop(true), [])
   const handleHover = useCallback((selection: ProductSelection | null) => {
+    setHoveredSelection(selection)
     setHoverName(selection ? shopRef.current?.displays.get(selection.displayLocationId)?.product.name ?? '' : '')
   }, [])
   const handleNearby = useCallback((list: ReturnType<ConnectedShop['nearby']>) => {
@@ -643,6 +647,7 @@ export default function MallExperience({ products }: { products: readonly Produc
       look: { ...look.read() }, perspective,
     }
     player.stop()
+    setHoveredSelection(null)
     setHoverName('')
     setStudioFailed(false)
     setInspection({ product: display.product, selection, collection: products, studio: createStudioSession() })
@@ -760,6 +765,11 @@ export default function MallExperience({ products }: { products: readonly Produc
   }, [])
 
   const showStudio = phase === 'inspection' || phase === 'leaving'
+  const hoveredCommerce = hoveredSelection ? getProductView(hoveredSelection.productId) : null
+  const liveHoverLabel = hoveredSelection ? (hoveredCommerce?.name ?? hoverName) : hoverName
+  const hoverHint = liveHoverLabel
+    ? (hoveredCommerce?.priceLabel ? `Click to inspect ${liveHoverLabel} · ${hoveredCommerce.priceLabel}` : `Click to inspect ${liveHoverLabel}`)
+    : ''
 
   return (
     <section
@@ -884,7 +894,7 @@ export default function MallExperience({ products }: { products: readonly Produc
           </Canvas>
         </MallErrorBoundary>
         <PlayerTouchControls controlsRef={touchControls} enabled={phase === 'walking'} />
-        {phase === 'walking' && hoverName && <p className="mall-status-pill mall-product-hint">Click to inspect {hoverName}</p>}
+        {phase === 'walking' && hoverHint && <p className="mall-status-pill mall-product-hint">{hoverHint}</p>}
         {(phase === 'approaching' || phase === 'fading') && inspection && (
           <button className="mall-inspection-cancel" ref={cancelButton} onClick={returnToMall}>Cancel inspection</button>
         )}
@@ -896,10 +906,18 @@ export default function MallExperience({ products }: { products: readonly Produc
       </div>
 
       {phase === 'walking' && nearby.length > 0 && <div className="mall-controls mall-nearby" aria-label="Nearby displays">
-        {nearby.map(({ selection, product }) => <button key={selection.displayLocationId}
-          onClick={() => {
-            if (shopRef.current?.nearby().some(display => display.selection === selection)) selectProduct(selection)
-          }}>Inspect {product.name}</button>)}
+        {nearby.map(({ selection, product }) => {
+          const commerce = getProductView(product.id, product.storeId)
+          const label = commerce.name ?? product.name
+          return (
+            <button key={selection.displayLocationId}
+              onClick={() => {
+                if (shopRef.current?.nearby().some(display => display.selection === selection)) selectProduct(selection)
+              }}>
+              Inspect {label}{commerce.priceLabel ? ` · ${commerce.priceLabel}` : ''}
+            </button>
+          )
+        })}
       </div>}
       {phase === 'walking' && prepareShop && (!shop || shopStatus) &&
         <p className="mall-shop-status" role="status">{shopStatus}</p>}

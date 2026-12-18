@@ -1,4 +1,8 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { ProductSummary } from './api/index.ts'
+import { CatalogueView, CommerceProvider, CommerceStatusBar, useCommerce } from './commerce/index.ts'
+import { ProductDetailsPanel } from './commerce/ProductDetailsPanel.tsx'
+import { catalogueIdentity } from './commerce/productDetail.ts'
 import type { ProductDefinition } from './products/types'
 import ProductViewer from './products/ProductViewer'
 import { productCatalogue } from './products/catalog'
@@ -12,12 +16,39 @@ const MallExperience = lazy(() => import('./world/mall/MallExperience'))
 const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
 
-export default function App() {
-  const [view, setView] = useState<'explore' | 'showroom' | 'product' | 'exterior' | 'atrium'>('showroom')
+type CatalogueEntry = Readonly<{ item: ProductSummary; inspect: boolean; descriptor?: ProductDefinition }>
+
+function AppContent() {
+  const { getProductView } = useCommerce()
+  const [view, setView] = useState<'explore' | 'showroom' | 'catalogue' | 'product' | 'exterior' | 'atrium'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
+  const [catalogueEntry, setCatalogueEntry] = useState<CatalogueEntry | null>(null)
+  const catalogueTrigger = useRef<HTMLButtonElement | null>(null)
+  const catalogueBack = useRef<HTMLButtonElement>(null)
+  const detailTitle = useId()
   const [usePremium, setUsePremium] = useState(true)
   const collection = useMemo(() => isPreview && usePremium
     ? productCatalogue.map(item => previewProduct(item, import.meta.env.BASE_URL)) : productCatalogue, [usePremium])
+
+  const openCatalogueProduct = useCallback((item: ProductSummary, trigger: HTMLButtonElement, inspect: boolean, descriptor?: ProductDefinition) => {
+    catalogueTrigger.current = trigger
+    setCatalogueEntry({ item, inspect, descriptor })
+  }, [])
+
+  useEffect(() => {
+    if (view !== 'catalogue') return
+    if (catalogueEntry) catalogueBack.current?.focus()
+    else {
+      catalogueTrigger.current?.focus({ preventScroll: true })
+      catalogueTrigger.current = null
+    }
+  }, [catalogueEntry, view])
+
+  const catalogueDescriptor = catalogueEntry?.descriptor
+  const catalogueModel = catalogueEntry?.inspect && catalogueDescriptor
+    ? collection.find(item => item.id === catalogueDescriptor.id && item.storeId === catalogueDescriptor.storeId)
+    : undefined
+
   return (
     <main className="showcase">
       <header className="masthead">
@@ -29,6 +60,7 @@ export default function App() {
               ['showroom', 'NexTech Showroom'],
               ['exterior', 'Mall Exterior'],
               ['atrium', 'Grand Atrium'],
+              ['catalogue', 'Catalogue'],
               ['product', 'Product Experience'],
             ] as const
           ).map(([id, label]) => (
@@ -36,6 +68,8 @@ export default function App() {
               key={id}
               aria-pressed={view === id}
               onClick={event => {
+                catalogueTrigger.current = null
+                setCatalogueEntry(null)
                 setView(id)
                 if (event.detail > 0) event.currentTarget.blur()
               }}
@@ -45,7 +79,8 @@ export default function App() {
           ))}
         </nav>
       </header>
-      {isPreview && (view === 'explore' || view === 'showroom' || view === 'product') && (
+      <CommerceStatusBar />
+      {isPreview && (view === 'explore' || view === 'showroom' || view === 'product' || catalogueModel) && (
         <label className="product-picker">
           Local collection
           <select value={usePremium ? 'premium' : 'original'}
@@ -55,6 +90,7 @@ export default function App() {
           </select>
         </label>
       )}
+      {view === 'catalogue' && <CatalogueView descriptors={collection} onOpenProduct={openCatalogueProduct} hidden={!!catalogueEntry} />}
       {view === 'explore' ? (
         <Suspense key="explore" fallback={<p role="status">Loading Explore Mall…</p>}>
           <MallExperience products={collection} />
@@ -71,20 +107,49 @@ export default function App() {
         <Suspense key="atrium" fallback={<p role="status">Loading Grand Atrium…</p>}>
           <GrandAtrium />
         </Suspense>
+      ) : view === 'catalogue' ? (
+        catalogueEntry && <>
+          <div className="catalogue-return-bar">
+            <button ref={catalogueBack} type="button" className="catalogue-btn" onClick={() => setCatalogueEntry(null)}>
+              Back to Catalogue
+            </button>
+          </div>
+          {catalogueModel ? <ProductViewer product={catalogueModel} catalogueDefaultSku={catalogueEntry.item.default_variant_sku} /> : (
+            <section className="catalogue-view catalogue-product-detail" aria-labelledby={detailTitle}>
+              <p className="catalogue-eyebrow">Catalogue</p>
+              <ProductDetailsPanel identity={catalogueIdentity(catalogueEntry.item)} fallbackName={catalogueEntry.item.name}
+                titleId={detailTitle} declaredSku={catalogueEntry.item.default_variant_sku} detailPage />
+              {!catalogueEntry.descriptor && <p className="product-meta">3D preview unavailable for this product.</p>}
+            </section>
+          )}
+        </>
       ) : (
         <>
           <label className="product-picker">
             Choose a product
             <select value={product.id} onChange={event => {
-              const selection = productCatalogue.find(item => item.id === event.target.value)
+              const selection = collection.find(item => item.id === event.target.value)
               if (selection) setProduct(selection)
             }}>
-              {productCatalogue.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              {collection.map(item => {
+                const commerce = getProductView(item.id, item.storeId)
+                const optionName = commerce.name ?? item.name
+                const optionLabel = commerce.priceLabel ? `${optionName} · ${commerce.priceLabel}` : optionName
+                return <option key={item.id} value={item.id}>{optionLabel}</option>
+              })}
             </select>
           </label>
           <ProductViewer product={collection.find(item => item.id === product.id) ?? product} />
         </>
       )}
     </main>
+  )
+}
+
+export default function App() {
+  return (
+    <CommerceProvider knownDescriptors={productCatalogue}>
+      <AppContent />
+    </CommerceProvider>
   )
 }
