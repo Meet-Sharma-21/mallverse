@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { ApiError, isApiError, listProducts, type ListProductsOptions, type ProductListResponse, type ProductSort, type ProductSummary } from '../api/index.ts'
+import { ApiError, getResponseSequence, isApiError, listProducts, type ListProductsOptions, type ProductListResponse, type ProductSort, type ProductSummary } from '../api/index.ts'
 import { productCatalogue } from '../products/catalog'
 import type { ProductDefinition } from '../products/types.ts'
 import {
@@ -7,6 +7,7 @@ import {
   CATALOGUE_SEARCH_DEBOUNCE_MS,
   CATALOGUE_SORT_OPTIONS,
   DEFAULT_CATALOGUE_QUERY,
+  MAX_CATALOGUE_RESULTS,
   applyCataloguePageFailure,
   applyCataloguePageSuccess,
   beginCatalogueFetch,
@@ -15,6 +16,7 @@ import {
   formatCataloguePrice,
   hasActiveCatalogueFilters,
   isPurchasableStoreSelected,
+  makeCatalogueItemKey,
   normalizeSearchInput,
   resolveInspectableDescriptor,
   toListProductsOptions,
@@ -23,6 +25,7 @@ import {
   type CatalogueStockFilter,
 } from './catalogueBrowse.ts'
 import { CANONICAL_MALL_SLUG } from './catalogueState.ts'
+import type { DefaultSkuCandidate } from './productDetail.ts'
 import { useCommerce } from './useCommerce.ts'
 import './catalogue.css'
 
@@ -33,8 +36,15 @@ export type ProductsFetcher = (
 
 export type CatalogueViewProps = Readonly<{
   descriptors: readonly ProductDefinition[]
-  onOpenProduct: (product: ProductSummary, trigger: HTMLButtonElement, inspect: boolean, descriptor?: ProductDefinition) => void
+  onOpenProduct: (
+    product: ProductSummary,
+    trigger: HTMLButtonElement,
+    inspect: boolean,
+    descriptor?: ProductDefinition,
+    defaultSkuMeta?: DefaultSkuCandidate,
+  ) => void
   hidden?: boolean
+  initialStore?: string
   fetchProducts?: ProductsFetcher
 }>
 
@@ -54,6 +64,7 @@ export function CatalogueView({
   descriptors,
   onOpenProduct,
   hidden,
+  initialStore = '',
   fetchProducts = listProducts,
 }: CatalogueViewProps) {
   const titleId = useId()
@@ -63,18 +74,21 @@ export function CatalogueView({
   const stockSelectId = useId()
   const sortSelectId = useId()
 
-  const { state: mallState } = useCommerce()
+  const { state: mallState, refresh } = useCommerce()
 
   const [searchInput, setSearchInput] = useState('')
   const [browseState, setBrowseState] = useState(() =>
-    beginCatalogueFetch(createInitialCatalogueBrowseState(), DEFAULT_CATALOGUE_QUERY, 'initial'),
+    beginCatalogueFetch(createInitialCatalogueBrowseState(), { ...DEFAULT_CATALOGUE_QUERY, store: initialStore }, 'initial'),
   )
 
   const fetcherRef = useRef(fetchProducts)
-  const latestQueryRef = useRef<CatalogueQueryParams>(DEFAULT_CATALOGUE_QUERY)
+  const latestQueryRef = useRef<CatalogueQueryParams>({ ...DEFAULT_CATALOGUE_QUERY, store: initialStore })
   const requestSeqRef = useRef(0)
   const activeAbortRef = useRef<AbortController | null>(null)
   const inFlightModeRef = useRef<CatalogueLoadMode | null>(null)
+  const refreshOnReturn = useRef(true)
+  const itemMetaRef = useRef(new WeakMap<ProductSummary, Readonly<{ epoch: number; revision: number }>>())
+  const latestItemsRef = useRef(new Map<string, Readonly<{ item: ProductSummary; epoch: number; revision: number }>>())
 
   useEffect(() => {
     fetcherRef.current = fetchProducts
@@ -84,7 +98,7 @@ export function CatalogueView({
     (
       nextQuery: CatalogueQueryParams,
       mode: CatalogueLoadMode,
-      options?: Readonly<{ cursor?: string | null; skipCache?: boolean }>,
+      options?: Readonly<{ cursor?: string | null; refreshCache?: boolean }>,
     ) => {
       if (mode === 'more' && inFlightModeRef.current === 'more') return
 
@@ -93,7 +107,18 @@ export function CatalogueView({
       activeAbortRef.current = controller
       inFlightModeRef.current = mode
       const seq = ++requestSeqRef.current
+      const fetchEpoch = refresh.epoch()
+      const fallbackRevision = refresh.nextRevision()
       latestQueryRef.current = nextQuery
+
+      if (!refresh.isOnline()) {
+        controller.abort()
+        activeAbortRef.current = null
+        inFlightModeRef.current = null
+        setBrowseState(previous => applyCataloguePageFailure(previous,
+          new ApiError({ status: 0, code: 'offline', title: 'Browser is offline.', retryable: true }), 'search'))
+        return
+      }
 
       void fetcherRef
         .current(
@@ -101,16 +126,40 @@ export function CatalogueView({
           toListProductsOptions(nextQuery, {
             cursor: options?.cursor,
             signal: controller.signal,
-            skipCache: options?.skipCache,
+            refreshCache: options?.refreshCache,
           }),
         )
         .then(response => {
           if (controller.signal.aborted || seq !== requestSeqRef.current) return
+          activeAbortRef.current = null
           inFlightModeRef.current = null
-          setBrowseState(previous => applyCataloguePageSuccess(previous, response, mode, currentTimeStamp()))
+          const originSeq = getResponseSequence(response) ?? fallbackRevision
+          const reconciledItems = response.items.map(item => {
+            const key = makeCatalogueItemKey(item)
+            const known = latestItemsRef.current.get(key)
+            if (known && known.epoch === fetchEpoch && known.revision > originSeq) {
+              return known.item
+            }
+            const meta = { epoch: fetchEpoch, revision: originSeq }
+            itemMetaRef.current.set(item, meta)
+            if (latestItemsRef.current.has(key)) latestItemsRef.current.delete(key)
+            else if (latestItemsRef.current.size >= MAX_CATALOGUE_RESULTS) {
+              const oldest = latestItemsRef.current.keys().next().value
+              if (oldest !== undefined) latestItemsRef.current.delete(oldest)
+            }
+            latestItemsRef.current.set(key, { item, ...meta })
+            return item
+          })
+          setBrowseState(previous => applyCataloguePageSuccess(
+            previous,
+            { ...response, items: reconciledItems },
+            mode,
+            currentTimeStamp(),
+          ))
         })
         .catch(error => {
           if (controller.signal.aborted || isAbortError(error) || seq !== requestSeqRef.current) return
+          activeAbortRef.current = null
           inFlightModeRef.current = null
           const apiError = isApiError(error)
             ? error
@@ -124,21 +173,44 @@ export function CatalogueView({
           setBrowseState(previous => applyCataloguePageFailure(previous, apiError, mode))
         })
     },
-    [],
+    [refresh],
   )
 
-  // Initial mount fetch (StrictMode-safe via AbortController cleanup).
   useEffect(() => {
-    executeFetch(DEFAULT_CATALOGUE_QUERY, 'initial')
-    return () => {
+    const cancel = () => {
+      if (activeAbortRef.current) refreshOnReturn.current = true
       activeAbortRef.current?.abort()
       activeAbortRef.current = null
       inFlightModeRef.current = null
     }
-  }, [executeFetch])
+    const reload = () => {
+      if (hidden) return
+      refreshOnReturn.current = false
+      const query = latestQueryRef.current
+      setBrowseState(previous => beginCatalogueFetch(previous, query, 'search'))
+      executeFetch(query, 'search')
+    }
+    const unsubscribe = refresh.subscribe(event => {
+      cancel()
+      refreshOnReturn.current = true
+      if (event === 'refresh') latestItemsRef.current.clear()
+      if (event === 'offline') {
+        setBrowseState(previous => applyCataloguePageFailure(previous,
+          new ApiError({ status: 0, code: 'offline', title: 'Browser is offline.', retryable: true }), 'search'))
+      } else if (hidden) {
+        setBrowseState(previous => beginCatalogueFetch(previous, previous.query, 'search'))
+      } else reload()
+    })
+    if (refreshOnReturn.current) reload()
+    return () => {
+      unsubscribe()
+      cancel()
+    }
+  }, [executeFetch, hidden, refresh])
 
   // Debounce free-text search input before firing backend search queries.
   useEffect(() => {
+    if (hidden) return
     const normalized = normalizeSearchInput(searchInput)
     if (normalized === latestQueryRef.current.q) return
 
@@ -149,16 +221,16 @@ export function CatalogueView({
     }, CATALOGUE_SEARCH_DEBOUNCE_MS)
 
     return () => window.clearTimeout(timer)
-  }, [executeFetch, searchInput])
+  }, [executeFetch, hidden, searchInput])
 
   const updateFilter = useCallback(
-    (patch: Partial<CatalogueQueryParams>, mode: CatalogueLoadMode = 'search', skipCache = false) => {
+    (patch: Partial<CatalogueQueryParams>, mode: CatalogueLoadMode = 'search') => {
       const nextQuery: CatalogueQueryParams = { ...latestQueryRef.current, ...patch }
       if (patch.store !== undefined && !isPurchasableStoreSelected(patch.store, mallState.storesBySlug)) {
         return
       }
       setBrowseState(previous => beginCatalogueFetch(previous, nextQuery, mode))
-      executeFetch(nextQuery, mode, { skipCache })
+      executeFetch(nextQuery, mode)
     },
     [executeFetch, mallState.storesBySlug],
   )
@@ -191,7 +263,7 @@ export function CatalogueView({
   const handleRetry = useCallback(() => {
     const mode: CatalogueLoadMode = browseState.hasLoadedOnce ? 'search' : 'initial'
     setBrowseState(previous => beginCatalogueFetch(previous, latestQueryRef.current, mode))
-    executeFetch(latestQueryRef.current, mode, { skipCache: true })
+    executeFetch(latestQueryRef.current, mode, { refreshCache: true })
   }, [browseState.hasLoadedOnce, executeFetch])
 
   const handleLoadMore = useCallback(() => {
@@ -274,8 +346,11 @@ export function CatalogueView({
             onChange={event => updateFilter({ store: event.target.value })}
           >
             <option value="">
-              All active stores ({activeStores.length || 1} active)
+              All active stores
             </option>
+            {browseState.query.store && !mallState.storesBySlug[browseState.query.store] && (
+              <option value={browseState.query.store}>{browseState.query.store}</option>
+            )}
             {activeStores.length > 0 && (
               <optgroup label="Active storefronts">
                 {activeStores.map(store => (
@@ -305,6 +380,9 @@ export function CatalogueView({
             onChange={event => updateFilter({ category: event.target.value })}
           >
             <option value="">All categories</option>
+            {browseState.query.category && !browseState.knownCategories[browseState.query.category] && (
+              <option value={browseState.query.category}>{browseState.query.category}</option>
+            )}
             {categoryOptions.map(category => (
               <option key={category.slug} value={category.slug}>
                 {category.name}
@@ -363,7 +441,7 @@ export function CatalogueView({
           )}
           {browseState.isStale && browseState.status === 'error' && (
             <span className="catalogue-pill" data-tone="stale">
-              Showing cached results — prices and availability are stale until online
+              Showing last known results. Prices and availability are unconfirmed.
             </span>
           )}
         </div>
@@ -440,13 +518,20 @@ export function CatalogueView({
                       <button
                         type="button"
                         className="catalogue-btn catalogue-btn-primary"
-                        onClick={event => onOpenProduct(item, event.currentTarget, true, match.descriptor)}
+                        onClick={event => {
+                          const meta = itemMetaRef.current.get(item)
+                          const defaultSkuMeta = meta ? { sku: item.default_variant_sku, ...meta, isStale: browseState.isStale } : undefined
+                          onOpenProduct(item, event.currentTarget, true, match.descriptor, defaultSkuMeta)
+                        }}
                       >
                         Inspect in 3D
                       </button>
                     )}
-                    <button type="button" className="catalogue-btn" onClick={event =>
-                      onOpenProduct(item, event.currentTarget, false, match.status === 'inspectable' ? match.descriptor : undefined)}>
+                    <button type="button" className="catalogue-btn" onClick={event => {
+                      const meta = itemMetaRef.current.get(item)
+                      const defaultSkuMeta = meta ? { sku: item.default_variant_sku, ...meta, isStale: browseState.isStale } : undefined
+                      onOpenProduct(item, event.currentTarget, false, match.status === 'inspectable' ? match.descriptor : undefined, defaultSkuMeta)
+                    }}>
                       View details
                     </button>
                   </div>
@@ -504,6 +589,9 @@ export function CatalogueView({
             {isLoadingMore ? 'Loading more…' : 'Load more'}
           </button>
         </div>
+      )}
+      {browseState.resultLimitReached && !isBusy && (
+        <p className="catalogue-pagination-meta" role="status">Refine your filters to see results beyond the display limit.</p>
       )}
     </section>
   )

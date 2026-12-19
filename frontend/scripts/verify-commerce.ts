@@ -231,7 +231,7 @@ test('loading/offline transitions never fabricate stock and explicitly mark stal
   assert.equal(staleView.isStale, true)
   assert.equal(staleView.stockKind, 'stale')
   assert.equal(staleView.priceLabel, '₹2,499.00 (stale)')
-  assert.equal(staleView.stockLabel, 'Availability unconfirmed (offline · stale snapshot)')
+  assert.equal(staleView.stockLabel, 'Availability unconfirmed (stale snapshot)')
 })
 
 test('fetchMallCommerceSnapshot supports pagination, retry skipCache, and AbortController cancellation', async () => {

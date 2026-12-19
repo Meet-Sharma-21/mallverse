@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useStat
 import type { ProductSummary } from './api/index.ts'
 import { CatalogueView, CommerceProvider, CommerceStatusBar, useCommerce } from './commerce/index.ts'
 import { ProductDetailsPanel } from './commerce/ProductDetailsPanel.tsx'
-import { catalogueIdentity } from './commerce/productDetail.ts'
+import { catalogueIdentity, type DefaultSkuCandidate } from './commerce/productDetail.ts'
 import type { ProductDefinition } from './products/types'
 import ProductViewer from './products/ProductViewer'
 import { productCatalogue } from './products/catalog'
@@ -16,13 +16,19 @@ const MallExperience = lazy(() => import('./world/mall/MallExperience'))
 const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
 
-type CatalogueEntry = Readonly<{ item: ProductSummary; inspect: boolean; descriptor?: ProductDefinition }>
+type CatalogueEntry = Readonly<{
+  item: ProductSummary
+  inspect: boolean
+  descriptor?: ProductDefinition
+  defaultSkuMeta?: DefaultSkuCandidate
+}>
 
 function AppContent() {
   const { getProductView } = useCommerce()
   const [view, setView] = useState<'explore' | 'showroom' | 'catalogue' | 'product' | 'exterior' | 'atrium'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [catalogueEntry, setCatalogueEntry] = useState<CatalogueEntry | null>(null)
+  const [directoryStore, setDirectoryStore] = useState('')
   const catalogueTrigger = useRef<HTMLButtonElement | null>(null)
   const catalogueBack = useRef<HTMLButtonElement>(null)
   const detailTitle = useId()
@@ -30,9 +36,15 @@ function AppContent() {
   const collection = useMemo(() => isPreview && usePremium
     ? productCatalogue.map(item => previewProduct(item, import.meta.env.BASE_URL)) : productCatalogue, [usePremium])
 
-  const openCatalogueProduct = useCallback((item: ProductSummary, trigger: HTMLButtonElement, inspect: boolean, descriptor?: ProductDefinition) => {
+  const openCatalogueProduct = useCallback((
+    item: ProductSummary,
+    trigger: HTMLButtonElement,
+    inspect: boolean,
+    descriptor?: ProductDefinition,
+    defaultSkuMeta?: DefaultSkuCandidate,
+  ) => {
     catalogueTrigger.current = trigger
-    setCatalogueEntry({ item, inspect, descriptor })
+    setCatalogueEntry({ item, inspect, descriptor, defaultSkuMeta })
   }, [])
 
   useEffect(() => {
@@ -50,7 +62,7 @@ function AppContent() {
     : undefined
 
   return (
-    <main className="showcase">
+    <div className="showcase">
       <header className="masthead">
         <div><span>Mall</span>Verse</div>
         <nav aria-label="Experience">
@@ -70,6 +82,7 @@ function AppContent() {
               onClick={event => {
                 catalogueTrigger.current = null
                 setCatalogueEntry(null)
+                setDirectoryStore('')
                 setView(id)
                 if (event.detail > 0) event.currentTarget.blur()
               }}
@@ -79,7 +92,16 @@ function AppContent() {
           ))}
         </nav>
       </header>
-      <CommerceStatusBar />
+      <main>
+      <CommerceStatusBar onShowroom={() => {
+        setCatalogueEntry(null)
+        setView('showroom')
+      }} onCatalogue={store => {
+        catalogueTrigger.current = null
+        setCatalogueEntry(null)
+        setDirectoryStore(store)
+        setView('catalogue')
+      }} />
       {isPreview && (view === 'explore' || view === 'showroom' || view === 'product' || catalogueModel) && (
         <label className="product-picker">
           Local collection
@@ -90,7 +112,8 @@ function AppContent() {
           </select>
         </label>
       )}
-      {view === 'catalogue' && <CatalogueView descriptors={collection} onOpenProduct={openCatalogueProduct} hidden={!!catalogueEntry} />}
+      {view === 'catalogue' && <CatalogueView key={directoryStore} initialStore={directoryStore}
+        descriptors={collection} onOpenProduct={openCatalogueProduct} hidden={!!catalogueEntry} />}
       {view === 'explore' ? (
         <Suspense key="explore" fallback={<p role="status">Loading Explore Mall…</p>}>
           <MallExperience products={collection} />
@@ -114,11 +137,13 @@ function AppContent() {
               Back to Catalogue
             </button>
           </div>
-          {catalogueModel ? <ProductViewer product={catalogueModel} catalogueDefaultSku={catalogueEntry.item.default_variant_sku} /> : (
+          {catalogueModel ? <ProductViewer product={catalogueModel} catalogueDefaultSku={catalogueEntry.item.default_variant_sku}
+            catalogueDefault={catalogueEntry.defaultSkuMeta} /> : (
             <section className="catalogue-view catalogue-product-detail" aria-labelledby={detailTitle}>
               <p className="catalogue-eyebrow">Catalogue</p>
               <ProductDetailsPanel identity={catalogueIdentity(catalogueEntry.item)} fallbackName={catalogueEntry.item.name}
-                titleId={detailTitle} declaredSku={catalogueEntry.item.default_variant_sku} detailPage />
+                titleId={detailTitle} declaredSku={catalogueEntry.item.default_variant_sku}
+                declaredDefault={catalogueEntry.defaultSkuMeta} detailPage />
               {!catalogueEntry.descriptor && <p className="product-meta">3D preview unavailable for this product.</p>}
             </section>
           )}
@@ -142,7 +167,8 @@ function AppContent() {
           <ProductViewer product={collection.find(item => item.id === product.id) ?? product} />
         </>
       )}
-    </main>
+      </main>
+    </div>
   )
 }
 

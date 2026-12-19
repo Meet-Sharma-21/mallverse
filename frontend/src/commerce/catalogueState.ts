@@ -11,9 +11,11 @@ import {
   type ProductSummary,
   type StoreStatus,
   type StoreSummary,
-  resolveAssetUrl,
+  getResponseSequence,
+  isSafeAssetKey,
 } from '../api/index.ts'
 import type { ProductDefinition } from '../products/types.ts'
+import { approvedModelMedia, presentDetailStock } from './productPresentation.ts'
 
 export const CANONICAL_MALL_SLUG = 'mallverse'
 export const CANONICAL_STORE_SLUG = 'nextech'
@@ -34,6 +36,8 @@ export type CommercialProductRecord = Readonly<{
   availability: Availability
   variantCount: number
   defaultVariantSku: string
+  defaultSkuEpoch?: number
+  defaultSkuRevision?: number
   primaryMedia: MediaSummary | null
   assetMismatchWarning: string | null
 }>
@@ -45,6 +49,7 @@ export type CommerceState = Readonly<{
   isStale: boolean
   mall: MallSummary | null
   floors: readonly FloorSummary[]
+  stores: readonly StoreSummary[]
   storesBySlug: Readonly<Record<string, StoreSummary>>
   storeOrder: readonly string[]
   productsByKey: Readonly<Record<string, CommercialProductRecord>>
@@ -52,6 +57,9 @@ export type CommerceState = Readonly<{
   assetMismatches: readonly string[]
   error: ApiError | null
   lastUpdatedAt: string | null
+  productScanLimited: boolean
+  defaultSkuEpoch: number
+  defaultSkuRevision: number
 }>
 
 export type StockPresentationKind = 'in_stock' | 'out_of_stock' | 'stale' | 'unavailable'
@@ -75,6 +83,10 @@ export type CommerceLoadResult = Readonly<{
   stores: readonly StoreSummary[]
   products: readonly ProductSummary[]
   updatedAt: string
+  productScanLimited?: boolean
+  defaultSkuEpoch?: number
+  defaultSkuRevision?: number
+  productOriginSeqs?: Readonly<Record<string, number>>
 }>
 
 export type CommerceCatalogueSource = Readonly<{
@@ -111,7 +123,7 @@ export function makeProductKey(
   storeSlug = CANONICAL_STORE_SLUG,
   mallSlug = CANONICAL_MALL_SLUG,
 ): string {
-  return `${mallSlug}::${storeSlug}::${productCode}`
+  return JSON.stringify([mallSlug, storeSlug, productCode])
 }
 
 export function createInitialCommerceState(mallSlug = CANONICAL_MALL_SLUG): CommerceState {
@@ -122,6 +134,7 @@ export function createInitialCommerceState(mallSlug = CANONICAL_MALL_SLUG): Comm
     isStale: false,
     mall: null,
     floors: [],
+    stores: [],
     storesBySlug: {},
     storeOrder: [],
     productsByKey: {},
@@ -129,6 +142,9 @@ export function createInitialCommerceState(mallSlug = CANONICAL_MALL_SLUG): Comm
     assetMismatches: [],
     error: null,
     lastUpdatedAt: null,
+    productScanLimited: false,
+    defaultSkuEpoch: 0,
+    defaultSkuRevision: 0,
   }
 }
 
@@ -171,18 +187,11 @@ function checkDescriptorMatch(
   if (!media) {
     return `${summary.product_code} omitted a primary commercial 3D media reference.`
   }
-  let resolvedKeyUrl: string
-  try {
-    // Compare backend commercial media against commercial baseline rules only.
-    resolvedKeyUrl = resolveAssetUrl(media.asset_key, { allowPremiumPreview: false })
-  } catch {
+  if (media.kind !== 'model_3d' || !isSafeAssetKey(media.asset_key, { allowPremiumPreview: false })) {
     return `${summary.product_code} provided an unapproved asset reference.`
   }
-  if (!descriptor.localPreview && resolvedKeyUrl !== descriptor.modelUrl) {
-    return `${summary.product_code} media path (${media.asset_key}) differs from the registered local 3D model.`
-  }
-  if (descriptor.assetLicenceRef && media.licence_ref !== descriptor.assetLicenceRef) {
-    return `${summary.product_code} licence reference differs from the local register.`
+  if (!descriptor.localPreview && !approvedModelMedia([media], descriptor)) {
+    return `${summary.product_code} media or licence differs from the registered local 3D model.`
   }
   return null
 }
@@ -192,25 +201,28 @@ export function applyCommerceSuccess(
   payload: CommerceLoadResult,
   knownDescriptors: readonly ProductDefinition[],
 ): CommerceState {
-  const descriptorsByCode = new Map(knownDescriptors.map(item => [item.id, item]))
-  const storesBySlug: Record<string, StoreSummary> = {}
-  const storeOrder: string[] = []
+  const descriptorsByCode = new Map(knownDescriptors.map(item => [makeProductKey(item.id, item.storeId), item]))
+  const storesBySlug: Record<string, StoreSummary> = Object.create(null)
+  const seenStores = new Set<string>()
   for (const store of payload.stores) {
-    storesBySlug[store.slug] = store
-    storeOrder.push(store.slug)
+    if (seenStores.has(store.slug)) delete storesBySlug[store.slug]
+    else storesBySlug[store.slug] = store
+    seenStores.add(store.slug)
   }
+  const storeOrder = [...seenStores].filter(slug => !!storesBySlug[slug])
 
   const productsByKey: Record<string, CommercialProductRecord> = {}
   const unmappedProducts: string[] = []
   const assetMismatches: string[] = []
 
   for (const item of payload.products) {
-    const descriptor = descriptorsByCode.get(item.product_code)
+    const key = makeProductKey(item.product_code, item.store.slug, payload.mall.slug)
+    const descriptor = descriptorsByCode.get(key)
     const mismatchWarning = checkDescriptorMatch(item, descriptor)
     if (!descriptor) unmappedProducts.push(item.product_code)
     if (mismatchWarning) assetMismatches.push(mismatchWarning)
 
-    productsByKey[makeProductKey(item.product_code, item.store.slug, payload.mall.slug)] = {
+    productsByKey[key] = {
       mallSlug: payload.mall.slug,
       storeSlug: item.store.slug,
       productCode: item.product_code,
@@ -222,6 +234,8 @@ export function applyCommerceSuccess(
       availability: item.availability,
       variantCount: item.variant_count,
       defaultVariantSku: item.default_variant_sku,
+      defaultSkuEpoch: payload.defaultSkuEpoch ?? previous.defaultSkuEpoch,
+      defaultSkuRevision: payload.productOriginSeqs?.[key] ?? payload.defaultSkuRevision ?? previous.defaultSkuRevision,
       primaryMedia: item.primary_media,
       assetMismatchWarning: mismatchWarning,
     }
@@ -235,6 +249,7 @@ export function applyCommerceSuccess(
     isStale: false,
     mall: payload.mall,
     floors: payload.floors,
+    stores: payload.stores,
     storesBySlug,
     storeOrder,
     productsByKey,
@@ -242,6 +257,9 @@ export function applyCommerceSuccess(
     assetMismatches,
     error: null,
     lastUpdatedAt: payload.updatedAt,
+    productScanLimited: payload.productScanLimited ?? false,
+    defaultSkuEpoch: payload.defaultSkuEpoch ?? previous.defaultSkuEpoch,
+    defaultSkuRevision: payload.defaultSkuRevision ?? previous.defaultSkuRevision,
   }
 }
 
@@ -301,13 +319,13 @@ export function presentProductCommerce(
       variantCount: record.variantCount,
       priceLabel: formattedPrice ? `${formattedPrice} (stale)` : null,
       stockKind: 'stale',
-      stockLabel: 'Availability unconfirmed (offline · stale snapshot)',
+      stockLabel: 'Availability unconfirmed (stale snapshot)',
       isStale: true,
       assetMismatchWarning: record.assetMismatchWarning,
     }
   }
 
-  const inStock = record.availability.in_stock && record.availability.available_quantity > 0
+  const stock = presentDetailStock(record.availability, false)
   return {
     productCode: record.productCode,
     name: record.name,
@@ -315,10 +333,10 @@ export function presentProductCommerce(
     defaultVariantSku: record.defaultVariantSku,
     variantCount: record.variantCount,
     priceLabel: formattedPrice,
-    stockKind: inStock ? 'in_stock' : 'out_of_stock',
-    stockLabel: inStock
+    stockKind: stock.kind,
+    stockLabel: stock.kind === 'in_stock'
       ? `In stock (${record.availability.available_quantity} available)`
-      : 'Out of stock',
+      : stock.label,
     isStale: false,
     assetMismatchWarning: record.assetMismatchWarning,
   }
@@ -356,15 +374,21 @@ export async function fetchMallCommerceSnapshot(
     storeSlug?: string
     signal?: AbortSignal
     skipCache?: boolean
+    productCodes?: readonly string[]
   }> = {},
 ): Promise<CommerceLoadResult> {
   const mallSlug = options.mallSlug ?? CANONICAL_MALL_SLUG
   const storeSlug = options.storeSlug ?? CANONICAL_STORE_SLUG
   const { signal, skipCache } = options
 
-  async function fetchStoreProducts() {
+  async function fetchStoreProducts(stores: readonly StoreSummary[]) {
     const items: ProductSummary[] = []
+    const originSeqs: Record<string, number> = {}
+    const wanted = options.productCodes ? new Set(options.productCodes) : null
+    const target = stores.filter(store => store.slug === storeSlug)
+    if (wanted?.size === 0 || target.length !== 1 || target[0].status !== 'active') return { items, originSeqs, limited: false }
     let cursor: string | undefined
+    const cursors = new Set<string>()
     for (let page = 0; page < MAX_PRODUCT_PAGES; page++) {
       const response = await api.listProducts(mallSlug, {
         store: storeSlug,
@@ -373,30 +397,45 @@ export async function fetchMallCommerceSnapshot(
         signal,
         skipCache,
       })
-      items.push(...response.items)
-      if (!response.pagination.has_more || !response.pagination.next_cursor) break
+      if (response.mall_slug !== mallSlug || response.items.some(item => item.store.slug !== storeSlug)) {
+        throw new Error('Product snapshot scope mismatch.')
+      }
+      const pageSeq = getResponseSequence(response)
+      for (const item of response.items) {
+        if (!wanted || wanted.delete(item.product_code)) {
+          items.push(item)
+          if (pageSeq !== undefined) {
+            originSeqs[makeProductKey(item.product_code, item.store.slug, mallSlug)] = pageSeq
+          }
+        }
+      }
+      if (!response.pagination.has_more || wanted?.size === 0) return { items, originSeqs, limited: false }
+      if (!response.pagination.next_cursor || cursors.has(response.pagination.next_cursor)) break
       cursor = response.pagination.next_cursor
+      cursors.add(cursor)
     }
-    return items
+    return { items, originSeqs, limited: true }
   }
 
-  const [mallsRes, floorsRes, storesRes, products] = await Promise.all([
+  const [mallsRes, floorsRes, storesRes] = await Promise.all([
     api.listMalls({ signal, skipCache }),
     api.listFloors(mallSlug, { signal, skipCache }),
     api.listStores(mallSlug, { signal, skipCache }),
-    fetchStoreProducts(),
   ])
 
-  const mall = mallsRes.items.find(item => item.slug === mallSlug)
-  if (!mall) {
-    throw new Error(`Mall "${mallSlug}" was not returned by /malls.`)
+  const malls = mallsRes.items.filter(item => item.slug === mallSlug)
+  if (malls.length !== 1 || floorsRes.mall_slug !== mallSlug || storesRes.mall_slug !== mallSlug) {
+    throw new Error('Mall directory scope mismatch.')
   }
+  const products = await fetchStoreProducts(storesRes.items)
 
   return {
-    mall,
+    mall: malls[0],
     floors: floorsRes.items,
     stores: storesRes.items,
-    products,
+    products: products.items,
+    productOriginSeqs: products.originSeqs,
+    productScanLimited: products.limited,
     updatedAt: new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',

@@ -2,10 +2,6 @@ import {
   getProductDetail,
   isApiError,
   isCurrencyCode,
-  isSafeAssetKey,
-  resolveAssetUrl,
-  type Availability,
-  type MediaSummary,
   type Price,
   type ProductDetailResponse,
   type ProductSummary,
@@ -28,8 +24,37 @@ export function productIdentityKey({ mall, store, code }: ProductIdentity): stri
   return JSON.stringify([mall, store, code])
 }
 
+export type DefaultSkuCandidate = Readonly<{
+  sku: string
+  epoch: number
+  revision?: number
+  isStale?: boolean
+}>
+
 export function retainSelectedSku(variants: readonly VariantSummary[], sku: string | null): string | null {
-  return sku && variants.some(variant => variant.sku === sku) ? sku : null
+  return sku && sku.trim().length > 0 && variants.some(variant => variant.sku === sku && variant.sku.trim().length > 0)
+    ? sku
+    : null
+}
+
+/**
+ * Selects the newest non-stale backend-declared default SKU for the current refresh epoch.
+ * Returns null if no current authoritative source exists or the newest declaration is missing
+ * from the detail response, allowing deterministic lowest-price/SKU fallback.
+ */
+export function selectAuthoritativeDefaultSku(
+  variants: readonly VariantSummary[],
+  catalogueDefault?: DefaultSkuCandidate | null,
+  commerceDefault?: DefaultSkuCandidate | null,
+  currentEpoch?: number,
+): string | null {
+  const candidates = [commerceDefault, catalogueDefault].filter((candidate): candidate is DefaultSkuCandidate => {
+    if (!candidate || candidate.isStale || candidate.sku.trim().length === 0) return false
+    return currentEpoch === undefined || candidate.epoch >= currentEpoch
+  })
+  if (candidates.length === 0) return null
+  candidates.sort((a, b) => (b.epoch - a.epoch) || ((b.revision ?? 0) - (a.revision ?? 0)))
+  return retainSelectedSku(variants, candidates[0].sku)
 }
 
 function validPrice(price: Price) {
@@ -71,26 +96,7 @@ export function presentDetailPrice(price: Price, expectedCurrency = price.curren
     : null
 }
 
-export function presentDetailStock(availability: Availability | null | undefined, stale: boolean) {
-  if (stale) return { kind: 'stale', label: 'Availability unconfirmed' } as const
-  const quantity = availability?.available_quantity
-  if (quantity == null || !Number.isSafeInteger(quantity) || quantity < 0 || availability?.in_stock !== (quantity > 0)) {
-    return { kind: 'unavailable', label: 'Availability unknown' } as const
-  }
-  return quantity > 0
-    ? { kind: 'in_stock', label: `${quantity} available` } as const
-    : { kind: 'out_of_stock', label: 'Out of stock' } as const
-}
-
-export function approvedModelMedia(
-  media: readonly MediaSummary[],
-  descriptor?: ProductDefinition,
-): MediaSummary | undefined {
-  if (!descriptor?.assetLicenceRef || descriptor.localPreview) return undefined
-  return media.find(item => item.kind === 'model_3d' && item.licence_ref === descriptor.assetLicenceRef &&
-    isSafeAssetKey(item.asset_key, { allowPremiumPreview: false }) &&
-    resolveAssetUrl(item.asset_key, { allowPremiumPreview: false }) === descriptor.modelUrl)
-}
+export { approvedModelMedia, presentDetailStock } from './productPresentation.ts'
 
 export type ProductDetailState = Readonly<{
   status: 'loading' | 'ready' | 'offline' | 'error' | 'missing'

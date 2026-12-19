@@ -8,6 +8,7 @@ import {
   listStores,
 } from '../api/index.ts'
 import { productCatalogue } from '../products/catalog.ts'
+import { invalidateMallCatalogue } from '../api/catalogue.ts'
 import type { ProductDefinition } from '../products/types.ts'
 import {
   CANONICAL_MALL_SLUG,
@@ -23,6 +24,7 @@ import {
   type CommerceState,
 } from './catalogueState.ts'
 import { CommerceContext, type CommerceContextValue } from './useCommerce.ts'
+import { createCommerceRefresh } from './commerceRefresh.ts'
 
 const defaultCatalogueSource: CommerceCatalogueSource = {
   listMalls,
@@ -51,27 +53,34 @@ export function CommerceProvider({
   const sourceRef = useRef(source)
   const activeControllerRef = useRef<AbortController | null>(null)
   const requestSeqRef = useRef(0)
+  const [refresh] = useState(() => createCommerceRefresh(() => invalidateMallCatalogue(CANONICAL_MALL_SLUG), navigator.onLine))
 
   useEffect(() => {
     descriptorsRef.current = knownDescriptors
     sourceRef.current = source
   }, [knownDescriptors, source])
 
-  const dispatchLoad = useCallback((skipCache: boolean) => {
+  const dispatchLoad = useCallback(() => {
     activeControllerRef.current?.abort()
     const controller = new AbortController()
     activeControllerRef.current = controller
     const seq = ++requestSeqRef.current
+    const fetchEpoch = refresh.epoch()
+    const fetchRevision = refresh.nextRevision()
 
     void fetchMallCommerceSnapshot(sourceRef.current, {
       mallSlug: CANONICAL_MALL_SLUG,
       storeSlug: CANONICAL_STORE_SLUG,
       signal: controller.signal,
-      skipCache,
+      productCodes: descriptorsRef.current.filter(item => item.storeId === CANONICAL_STORE_SLUG).map(item => item.id),
     })
       .then(snapshot => {
         if (controller.signal.aborted || seq !== requestSeqRef.current) return
-        setState(previous => applyCommerceSuccess(previous, snapshot, descriptorsRef.current))
+        setState(previous => applyCommerceSuccess(previous, {
+          ...snapshot,
+          defaultSkuEpoch: fetchEpoch,
+          defaultSkuRevision: fetchRevision,
+        }, descriptorsRef.current))
       })
       .catch(error => {
         if (controller.signal.aborted || isAbortError(error) || seq !== requestSeqRef.current) return
@@ -86,20 +95,43 @@ export function CommerceProvider({
             })
         setState(previous => applyCommerceFailure(previous, apiError))
       })
-  }, [])
+      .finally(() => {
+        if (activeControllerRef.current === controller) activeControllerRef.current = null
+      })
+  }, [refresh])
 
   useEffect(() => {
-    dispatchLoad(false)
+    const onOffline = () => refresh.setOnline(false)
+    const onOnline = () => refresh.setOnline(true)
+    const handleRefresh = (event: 'refresh' | 'offline') => {
+      if (event === 'refresh') {
+        setState(beginCommerceLoad)
+        dispatchLoad()
+      } else {
+        activeControllerRef.current?.abort()
+        activeControllerRef.current = null
+        setState(previous => applyCommerceFailure(previous, new ApiError({
+          status: 0, code: 'offline', title: 'Browser is offline.', retryable: true,
+        })))
+      }
+    }
+    const unsubscribe = refresh.subscribe(handleRefresh)
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    if (refresh.isOnline()) dispatchLoad()
+    else handleRefresh('offline')
     return () => {
+      unsubscribe()
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
     }
-  }, [dispatchLoad])
+  }, [dispatchLoad, refresh])
 
   const retry = useCallback(() => {
-    setState(previous => beginCommerceLoad(previous))
-    dispatchLoad(true)
-  }, [dispatchLoad])
+    if (!activeControllerRef.current) refresh.refresh()
+  }, [refresh])
 
   const getProductView = useCallback(
     (productCode: string, storeSlug = CANONICAL_STORE_SLUG) =>
@@ -113,8 +145,8 @@ export function CommerceProvider({
   )
 
   const value = useMemo<CommerceContextValue>(
-    () => ({ state, retry, getProductView, getStore }),
-    [getProductView, getStore, retry, state],
+    () => ({ state, retry, refresh, getProductView, getStore }),
+    [getProductView, getStore, retry, refresh, state],
   )
 
   return <CommerceContext.Provider value={value}>{children}</CommerceContext.Provider>

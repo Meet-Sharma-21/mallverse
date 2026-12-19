@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { ProductDetailsPanel } from '../commerce/ProductDetailsPanel.tsx'
-import { descriptorIdentity } from '../commerce/productDetail.ts'
+import { descriptorIdentity, type DefaultSkuCandidate } from '../commerce/productDetail.ts'
 import type { InspectionProps } from './ProductScene'
 import type { InspectionMode } from './InspectionCamera'
 import type { ProductDefinition } from './types'
@@ -60,6 +60,7 @@ const instructions: Record<InspectionMode, string> = {
 type ViewerProps = {
   product: ProductDefinition
   catalogueDefaultSku?: string
+  catalogueDefault?: DefaultSkuCandidate
   onReturnToShowroom?: () => void
   renderScene?: (props: InspectionProps) => ReactNode
   sceneFailed?: boolean
@@ -75,7 +76,7 @@ export default function ProductViewer(props: ViewerProps) {
   return <ProductViewerSession key={JSON.stringify([product.id, product.modelUrl])} {...props} />
 }
 
-function ProductViewerSession({ product, catalogueDefaultSku, onReturnToShowroom, renderScene, sceneFailed, active = true }: ViewerProps) {
+function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, onReturnToShowroom, renderScene, sceneFailed, active = true }: ViewerProps) {
   const titleId = useId()
   const [mode, dispatch] = useReducer(advanceMode, onReturnToShowroom ? 'inspection' : 'display')
   const [ready, setReady] = useState(false)
@@ -162,7 +163,7 @@ function ProductViewerSession({ product, catalogueDefaultSku, onReturnToShowroom
       <header className="product-info" data-active={panelVisible}>
         <p className="product-label">Product Experience</p>
         {active && <ProductDetailsPanel identity={descriptorIdentity(product)} fallbackName={product.name}
-          titleId={titleId} model={product} declaredSku={catalogueDefaultSku}
+          titleId={titleId} model={product} declaredSku={catalogueDefaultSku} declaredDefault={catalogueDefault}
           enabled={mode !== 'exiting' && (panelVisible || catalogueDefaultSku !== undefined)} />}
         {onReturnToShowroom && <div className="product-actions product-return">
           <button ref={returnButton} type="button" className="product-primary" aria-disabled={mode === 'exiting'}

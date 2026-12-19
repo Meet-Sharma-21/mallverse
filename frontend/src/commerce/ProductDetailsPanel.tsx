@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { VariantSummary } from '../api/index.ts'
 import { productCatalogue } from '../products/catalog'
 import type { ProductDefinition } from '../products/types.ts'
-import { CANONICAL_MALL_SLUG } from './catalogueState.ts'
+import { CANONICAL_MALL_SLUG, lookupProductCommerce } from './catalogueState.ts'
 import {
   approvedModelMedia,
   createProductDetailLoader,
@@ -12,6 +12,8 @@ import {
   productIdentityKey,
   resolveDetailSelection,
   retainSelectedSku,
+  selectAuthoritativeDefaultSku,
+  type DefaultSkuCandidate,
   type ProductIdentity,
 } from './productDetail.ts'
 import { useCommerce } from './useCommerce.ts'
@@ -23,6 +25,7 @@ type Props = Readonly<{
   titleId: string
   model?: ProductDefinition
   declaredSku?: string
+  declaredDefault?: DefaultSkuCandidate
   enabled?: boolean
   detailPage?: boolean
 }>
@@ -32,11 +35,13 @@ export function ProductDetailsPanel(props: Props) {
 }
 
 function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, titleId, model, declaredSku,
-  enabled = true, detailPage = false }: Props) {
-  const { state: commerce, getProductView } = useCommerce()
+  declaredDefault, enabled = true, detailPage = false }: Props) {
+  const { state: commerce, getProductView, refresh } = useCommerce()
   const summary = commerce.mallSlug === mall ? getProductView(code, store) : null
+  const summaryRecord = commerce.mallSlug === mall ? lookupProductCommerce(commerce, code, store) : undefined
   const [state, setState] = useState(initialProductDetail)
   const [selectedSku, setSelectedSku] = useState<string | null>(null)
+  const [mountedEpoch] = useState(() => refresh.epoch())
   const request = useRef<ReturnType<typeof createProductDetailLoader> | null>(null)
   const selectorId = useId()
 
@@ -50,19 +55,20 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
       }
     })
     request.current = loader
-    const recover = () => { void loader.load(true) }
-    window.addEventListener('offline', loader.markOffline)
-    window.addEventListener('online', recover)
-    if (navigator.onLine) void loader.load()
+    const unsubscribe = refresh.subscribe(event => {
+      loader.cancel()
+      if (event === 'offline') loader.markOffline()
+      else void loader.load()
+    })
+    if (refresh.isOnline()) void loader.load()
     else loader.markOffline()
 
     return () => {
       request.current = null
       loader.cancel()
-      window.removeEventListener('offline', loader.markOffline)
-      window.removeEventListener('online', recover)
+      unsubscribe()
     }
-  }, [enabled, mall, store, code])
+  }, [enabled, mall, store, code, refresh])
 
   const detail = enabled ? state.detail : null
   const title = <h1 id={titleId}>{detail?.name ?? summary?.name ?? fallbackName}</h1>
@@ -81,8 +87,22 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
   const offline = state.status === 'offline'
   const failed = state.status === 'error' || state.status === 'missing'
   const stale = !!detail && state.status !== 'ready'
+  const catalogueDefault = declaredDefault ?? (declaredSku
+    ? { sku: declaredSku, epoch: mountedEpoch, revision: 0, isStale: false }
+    : null)
+  const summaryDefault = summary?.defaultVariantSku
+    ? {
+        sku: summary.defaultVariantSku,
+        epoch: summaryRecord?.defaultSkuEpoch ?? commerce.defaultSkuEpoch,
+        revision: summaryRecord?.defaultSkuRevision ?? commerce.defaultSkuRevision,
+        isStale: commerce.isStale,
+      }
+    : null
+  const authoritativeDefaultSku = detail
+    ? selectAuthoritativeDefaultSku(detail.variants, catalogueDefault, summaryDefault, refresh.epoch())
+    : null
   const { defaultVariant, variant } = detail
-    ? resolveDetailSelection(detail, selectedSku, declaredSku, summary?.defaultVariantSku)
+    ? resolveDetailSelection(detail, selectedSku, authoritativeDefaultSku ?? undefined)
     : {}
   const price = detail && presentDetailPrice(variant?.price ?? detail.price, detail.price.currency)
   const stock = presentDetailStock(variant ? variant.availability : detail?.availability, stale)

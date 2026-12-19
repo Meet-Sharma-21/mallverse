@@ -1,10 +1,12 @@
 import { createContext, useContext } from 'react'
 import type { StoreSummary } from '../api/index.ts'
 import type { CommerceState, ProductCommerceView } from './catalogueState.ts'
+import type { createCommerceRefresh } from './commerceRefresh.ts'
 
 export type CommerceContextValue = Readonly<{
   state: CommerceState
   retry: () => void
+  refresh: ReturnType<typeof createCommerceRefresh>
   getProductView: (productCode: string, storeSlug?: string) => ProductCommerceView
   getStore: (storeSlug: string) => StoreSummary | undefined
 }>

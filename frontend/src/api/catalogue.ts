@@ -1,4 +1,4 @@
-import { apiClient, type ApiClient } from './client.ts'
+import { apiClient, type ApiClient, type ResponseValidator } from './client.ts'
 import {
   ApiError,
   type ApiRequestOptions,
@@ -22,11 +22,13 @@ import {
   parseProductListResponse,
   parseStoreListResponse,
   parseVariantListResponse,
+  type ValidationContext,
 } from './validators.ts'
 
 const MIN_PAGE_LIMIT = 1
 const MAX_PAGE_LIMIT = 100
 const MAX_SEARCH_LENGTH = 80
+const DEFAULT_PAGE_LIMIT = 24
 
 function invalidParameter(title: string): never {
   throw new ApiError({
@@ -63,6 +65,23 @@ function appendTrimmedQuery(params: URLSearchParams, key: string, value: string 
 function appendQuery(path: string, params: URLSearchParams): string {
   const queryString = params.toString()
   return queryString ? `${path}?${queryString}` : path
+}
+
+function validateScope<T>(validate: (raw: unknown, ctx?: ValidationContext) => T,
+  matches: (value: T) => boolean): ResponseValidator<T> {
+  return (raw, ctx) => {
+    const value = validate(raw, ctx)
+    if (!matches(value)) throw new ApiError({
+      status: ctx.status ?? 0, code: 'invalid_response', title: 'Catalogue response did not match the requested resource.',
+      requestId: ctx.requestId,
+    })
+    return value
+  }
+}
+
+export function invalidateMallCatalogue(mall: string, client = apiClient) {
+  const prefix = `/malls/${encodePathSegment(mall, 'mall')}/`
+  client.invalidate(path => path === '/malls' || path.startsWith(prefix))
 }
 
 export type CatalogueApi = Readonly<{
@@ -109,7 +128,7 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
 
   async function listFloors(mall: string, options?: ApiRequestOptions): Promise<FloorListResponse> {
     const safeMall = encodePathSegment(mall, 'mall')
-    return client.getJson(`/malls/${safeMall}/floors`, parseFloorListResponse, options)
+    return client.getJson(`/malls/${safeMall}/floors`, validateScope(parseFloorListResponse, data => data.mall_slug === mall.trim()), options)
   }
 
   async function listStores(mall: string, options?: ListStoresOptions): Promise<StoreListResponse> {
@@ -122,7 +141,8 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
       params.set('status', options.status)
     }
 
-    return client.getJson(appendQuery(`/malls/${safeMall}/stores`, params), parseStoreListResponse, options)
+    return client.getJson(appendQuery(`/malls/${safeMall}/stores`, params),
+      validateScope(parseStoreListResponse, data => data.mall_slug === mall.trim()), options)
   }
 
   async function listProducts(mall: string, options?: ListProductsOptions): Promise<ProductListResponse> {
@@ -148,7 +168,7 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
 
     if (options?.sort !== undefined) {
       if (!isProductSort(options.sort)) invalidParameter('Unsupported product sort value.')
-      params.set('sort', options.sort)
+      if (options.sort !== 'product_code_asc') params.set('sort', options.sort)
     }
 
     if (options?.limit !== undefined) {
@@ -160,7 +180,7 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
       ) {
         invalidParameter(`Page limit must be an integer between ${MIN_PAGE_LIMIT} and ${MAX_PAGE_LIMIT}.`)
       }
-      params.set('limit', String(options.limit))
+      if (options.limit !== DEFAULT_PAGE_LIMIT) params.set('limit', String(options.limit))
     }
 
     if (options?.cursor !== undefined) {
@@ -171,7 +191,8 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
 
     return client.getJson(
       appendQuery(`/malls/${safeMall}/products`, params),
-      parseProductListResponse,
+      validateScope(parseProductListResponse, data => data.mall_slug === mall.trim() &&
+        (!params.has('store') || data.items.every(item => item.store.slug === params.get('store')))),
       options,
     )
   }
@@ -187,7 +208,8 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
     const safeProductCode = encodePathSegment(productCode, 'productCode')
     return client.getJson(
       `/malls/${safeMall}/stores/${safeStore}/products/${safeProductCode}`,
-      parseProductDetailResponse,
+      validateScope(parseProductDetailResponse, data => data.mall_slug === mall.trim() &&
+        data.store.slug === store.trim() && data.product_code === productCode.trim()),
       options,
     )
   }
@@ -203,7 +225,8 @@ export function createCatalogueApi(client: ApiClient = apiClient): CatalogueApi 
     const safeProductCode = encodePathSegment(productCode, 'productCode')
     return client.getJson(
       `/malls/${safeMall}/stores/${safeStore}/products/${safeProductCode}/variants`,
-      parseVariantListResponse,
+      validateScope(parseVariantListResponse, data => data.mall_slug === mall.trim() &&
+        data.store_slug === store.trim() && data.product_code === productCode.trim()),
       options,
     )
   }

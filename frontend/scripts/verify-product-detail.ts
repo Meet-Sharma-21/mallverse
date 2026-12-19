@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ApiError, createApiClient, createCatalogueApi, type MediaSummary, type ProductDetailResponse, type ProductSummary, type VariantSummary } from '../src/api/index.ts'
+import { ApiError, createApiClient, createCatalogueApi, getResponseSequence, type MediaSummary, type ProductDetailResponse, type ProductSummary, type VariantSummary } from '../src/api/index.ts'
+import { fetchMallCommerceSnapshot } from '../src/commerce/catalogueState.ts'
 import {
   approvedModelMedia,
   catalogueIdentity,
@@ -12,8 +13,10 @@ import {
   productIdentityKey,
   resolveDetailSelection,
   retainSelectedSku,
+  selectAuthoritativeDefaultSku,
   type ProductDetailState,
 } from '../src/commerce/productDetail.ts'
+import { createCommerceRefresh } from '../src/commerce/commerceRefresh.ts'
 import { resolveInspectableDescriptor } from '../src/commerce/catalogueBrowse.ts'
 import { previewProduct } from '../src/products/premiumPreview.ts'
 import type { ProductDefinition } from '../src/products/types.ts'
@@ -264,4 +267,269 @@ test('refresh replaces the cached response and a failed refresh does not revive 
   assert.deepEqual(await get(), { reads: 2 })
   await assert.rejects(get(true), { status: 503 })
   assert.deepEqual(await get(), { reads: 4 })
+})
+
+test('selectAuthoritativeDefaultSku prefers the latest non-stale epoch/revision across catalogue and commerce snapshots', () => {
+  const variants = [first, second, third]
+  // Fresher global-refresh commerce snapshot beats stale click-time catalogue default even when old default remains valid.
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: 'A', epoch: 0, revision: 2, isStale: false },
+      { sku: 'C', epoch: 1, revision: 3, isStale: false },
+      1,
+    ),
+    'C',
+  )
+  // Within the same epoch, fresher catalogue response beats older initial commerce snapshot.
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: 'C', epoch: 0, revision: 2, isStale: false },
+      { sku: 'A', epoch: 0, revision: 1, isStale: false },
+      0,
+    ),
+    'C',
+  )
+  // A stale snapshot never overrides a fresh declaration.
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: 'C', epoch: 0, revision: 2, isStale: false },
+      { sku: 'A', epoch: 0, revision: 9, isStale: true },
+      0,
+    ),
+    'C',
+  )
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: 'A', epoch: 0, revision: 9, isStale: true },
+      { sku: 'B', epoch: 0, revision: 1, isStale: false },
+      0,
+    ),
+    'B',
+  )
+})
+
+test('MV-COM-001: removing a selected non-default SKU applies the refreshed default even if old default stays valid', async () => {
+  const silver = offer('ELEC-SP-001-SLV-128', 2499900, 1)
+  const obsidian = offer('ELEC-SP-001-OBS-256', 2899900, 6)
+  const gold = offer('ELEC-SP-001-GLD-512', 3399900, 2)
+  const initial: ProductDetailResponse = {
+    ...detail,
+    price: silver.price,
+    availability: { in_stock: true, available_quantity: 9 },
+    variants: [silver, obsidian, gold],
+  }
+  const refreshed: ProductDetailResponse = {
+    ...initial,
+    price: obsidian.price,
+    availability: { in_stock: true, available_quantity: 7 },
+    variants: [silver, obsidian],
+  }
+
+  let currentDetail = initial
+  let invalidations = 0
+  const refresh = createCommerceRefresh(() => { invalidations++ }, true)
+  const catalogueDefault = { sku: silver.sku, epoch: refresh.epoch(), revision: refresh.nextRevision(), isStale: false }
+  let commerceDefault = { sku: silver.sku, epoch: refresh.epoch(), revision: refresh.nextRevision(), isStale: false }
+  let selectedSku: string | null = null
+  const states: ProductDetailState[] = []
+
+  const loader = createProductDetailLoader(identity, next => {
+    states.push(next)
+    if (next.status === 'ready' && next.detail) {
+      selectedSku = retainSelectedSku(next.detail.variants, selectedSku)
+    }
+  }, async () => currentDetail)
+  const unsubscribe = refresh.subscribe(event => {
+    loader.cancel()
+    if (event === 'refresh') void loader.load()
+  })
+
+  await loader.load()
+  selectedSku = gold.sku
+
+  // Global refresh: gold removed, backend default changed to obsidian while silver remains available.
+  currentDetail = refreshed
+  refresh.refresh()
+  commerceDefault = { sku: obsidian.sku, epoch: refresh.epoch(), revision: refresh.nextRevision(), isStale: false }
+  await new Promise(resolve => setTimeout(resolve, 10))
+
+  assert.equal(invalidations, 1)
+  assert.equal(selectedSku, null)
+  const authDefault = selectAuthoritativeDefaultSku(states.at(-1)!.detail!.variants, catalogueDefault, commerceDefault, refresh.epoch())
+  const selection = resolveDetailSelection(states.at(-1)!.detail!, selectedSku, authDefault ?? undefined)
+  assert.equal(selection.defaultVariant?.sku, obsidian.sku)
+  assert.equal(selection.variant?.sku, obsidian.sku)
+
+  // Reconnect refresh behaves identically and retains an out-of-stock authoritative default.
+  const obsidianOos = { ...obsidian, availability: { in_stock: false, available_quantity: 0 } }
+  currentDetail = { ...refreshed, variants: [silver, obsidianOos] }
+  refresh.setOnline(false)
+  refresh.setOnline(true)
+  commerceDefault = { sku: obsidian.sku, epoch: refresh.epoch(), revision: refresh.nextRevision(), isStale: false }
+  await new Promise(resolve => setTimeout(resolve, 10))
+  const oosAuth = selectAuthoritativeDefaultSku(states.at(-1)!.detail!.variants, catalogueDefault, commerceDefault, refresh.epoch())
+  const oosSel = resolveDetailSelection(states.at(-1)!.detail!, selectedSku, oosAuth ?? undefined)
+  assert.equal(oosSel.variant?.sku, obsidian.sku)
+  assert.equal(presentDetailStock(oosSel.variant?.availability, false).kind, 'out_of_stock')
+
+  // Individual refresh keeps a valid explicit selection even when backend default changed.
+  selectedSku = silver.sku
+  await loader.load(true)
+  assert.equal(selectedSku, silver.sku)
+  const keptSel = resolveDetailSelection(states.at(-1)!.detail!, selectedSku, oosAuth ?? undefined)
+  assert.equal(keptSel.variant?.sku, silver.sku)
+  assert.equal(keptSel.defaultVariant?.sku, obsidian.sku)
+
+  unsubscribe()
+})
+
+test('missing, malformed, or epoch-expired authoritative defaults fall back safely without reviving stale SKUs', () => {
+  const variants = [third, second, first] // C (2000), B (1000), A (1000)
+  // Newer missing declaration does not revive older declaration in same epoch.
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: 'C', epoch: 0, revision: 1, isStale: false },
+      { sku: 'MISSING', epoch: 0, revision: 2, isStale: false },
+      0,
+    ),
+    null,
+  )
+  // Whitespace/empty SKU rejected safely and falls back to lowest price + SKU.
+  assert.equal(retainSelectedSku(variants, '   '), null)
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: '   ', epoch: 1, revision: 2, isStale: false },
+      { sku: 'C', epoch: 0, revision: 1, isStale: false },
+      1,
+    ),
+    null,
+  )
+  const fallback = resolveDetailSelection(multiple, null, undefined)
+  assert.equal(fallback.defaultVariant, first)
+  assert.equal(fallback.variant, first)
+})
+
+test('unmapped product rejects 3D inspection while allowing valid commercial detail parsing', () => {
+  const unmapped: ProductSummary = {
+    ...card,
+    product_code: 'ELEC-DOCK-900',
+    primary_media: null,
+    default_variant_sku: 'ELEC-DOCK-900-STD',
+  }
+  assert.deepEqual(resolveInspectableDescriptor(unmapped, [descriptor]), {
+    status: 'unavailable',
+    reason: '3D preview unavailable',
+  })
+  assert.equal(approvedModelMedia([], undefined), undefined)
+  assert.equal(resolveInspectableDescriptor({ ...card, primary_media: { ...media, licence_ref: 'MISMATCH' } }, [descriptor]).status, 'unavailable')
+})
+
+test('API boundary rejects malformed empty-SKU variant responses safely', async () => {
+  const invalidApi = createCatalogueApi(createApiClient({
+    fetcher: async () => Response.json({ ...detail, variants: [{ ...mainOffer, sku: '' }] }),
+  }))
+  await assert.rejects(
+    () => invalidApi.getProductDetail(identity.mall, identity.store, identity.code),
+    err => err instanceof ApiError && err.code === 'invalid_response',
+  )
+})
+
+test('going offline does not advance the refresh epoch while reconnecting does', () => {
+  const events: string[] = []
+  const refresh = createCommerceRefresh(() => events.push('invalidate'), true)
+  assert.equal(refresh.epoch(), 0)
+  refresh.setOnline(false)
+  assert.equal(refresh.epoch(), 0)
+  refresh.refresh()
+  assert.equal(refresh.epoch(), 0)
+  refresh.setOnline(true)
+  assert.equal(refresh.epoch(), 1)
+  refresh.refresh()
+  assert.equal(refresh.epoch(), 2)
+  assert.equal(events.length, 4)
+})
+
+test('MV-COM-002: cache hit keeps its original provenance and cannot beat a newer network response in the same epoch', async () => {
+  let activeDefault = 'A'
+  let netCalls = 0
+  const client = createApiClient({
+    defaultCacheTtlMs: 15_000,
+    fetcher: async () => {
+      netCalls++
+      return Response.json({
+        mall_slug: 'mallverse',
+        items: [{ ...card, default_variant_sku: activeDefault }],
+        pagination: { limit: 24, has_more: false, next_cursor: null },
+      })
+    },
+  })
+  const api = createCatalogueApi(client)
+  // t0: Commerce snapshot caches /products?store=nextech with default A.
+  const cachedRes = await api.listProducts('mallverse', { store: 'nextech' })
+  // t1: Backend switches default to C; unfiltered /products returns fresh C.
+  activeDefault = 'C'
+  const freshRes = await api.listProducts('mallverse')
+  // t2: Later filter reuses t0 cache (still A, zero network call).
+  const reusedCachedRes = await api.listProducts('mallverse', { store: 'nextech' })
+  assert.equal(netCalls, 2)
+
+  const cachedSeq = getResponseSequence(reusedCachedRes)!
+  const freshSeq = getResponseSequence(freshRes)!
+  assert.equal(cachedSeq, getResponseSequence(cachedRes))
+  assert.ok(cachedSeq < freshSeq)
+
+  // Neither direction (fresh catalogue vs older commerce cache, or fresh commerce vs older catalogue cache) lets A win.
+  const variants = [first, second, third]
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: reusedCachedRes.items[0].default_variant_sku, epoch: 0, revision: cachedSeq, isStale: false },
+      { sku: freshRes.items[0].default_variant_sku, epoch: 0, revision: freshSeq, isStale: false },
+      0,
+    ),
+    'C',
+  )
+  assert.equal(
+    selectAuthoritativeDefaultSku(
+      variants,
+      { sku: freshRes.items[0].default_variant_sku, epoch: 0, revision: freshSeq, isStale: false },
+      { sku: reusedCachedRes.items[0].default_variant_sku, epoch: 0, revision: cachedSeq, isStale: false },
+      0,
+    ),
+    'C',
+  )
+})
+
+test('MV-COM-002: multi-page commerce snapshot retains per-page response provenance instead of promoting page 1', async () => {
+  const page1Item = { ...card, product_code: 'P1', default_variant_sku: 'A' }
+  const page2Item = { ...card, product_code: 'P2', default_variant_sku: 'C' }
+  const mall = { slug: 'mallverse', name: 'MallVerse', status: 'active' as const, currency: 'INR' as const, timezone: 'Asia/Kolkata' }
+  const floor = { code: 'G', ordinal: 0, name: 'Arrival', active_store_count: 1, planned_store_count: 0 }
+  const store = { slug: 'nextech', name: 'NexTech', status: 'active' as const, floor: { code: 'G', ordinal: 0, name: 'Arrival' }, published_product_count: 2 }
+
+  const client = createApiClient({
+    fetcher: async input => {
+      const url = String(input)
+      if (url.endsWith('/malls')) return Response.json({ items: [mall] })
+      if (url.endsWith('/floors')) return Response.json({ mall_slug: 'mallverse', items: [floor] })
+      if (url.endsWith('/stores')) return Response.json({ mall_slug: 'mallverse', items: [store] })
+      if (url.includes('cursor=p2')) {
+        return Response.json({ mall_slug: 'mallverse', items: [page2Item], pagination: { limit: 24, has_more: false, next_cursor: null } })
+      }
+      return Response.json({ mall_slug: 'mallverse', items: [page1Item], pagination: { limit: 24, has_more: true, next_cursor: 'p2' } })
+    },
+  })
+  const api = createCatalogueApi(client)
+  const snapshot = await fetchMallCommerceSnapshot(api, { productCodes: ['P1', 'P2'] })
+  const seq1 = snapshot.productOriginSeqs?.[JSON.stringify(['mallverse', 'nextech', 'P1'])]
+  const seq2 = snapshot.productOriginSeqs?.[JSON.stringify(['mallverse', 'nextech', 'P2'])]
+  assert.equal(typeof seq1, 'number')
+  assert.equal(typeof seq2, 'number')
+  assert.ok(seq1! < seq2!)
 })

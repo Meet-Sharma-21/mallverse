@@ -194,7 +194,9 @@ export class ApiError extends Error {
 export type ApiRequestOptions = Readonly<{
   signal?: AbortSignal
   timeoutMs?: number
+  /** Bypass cache reads and writes for this request. Cannot be combined with refreshCache. */
   skipCache?: boolean
+  /** Invalidate cache and replace any ordinary in-flight request. Cannot be combined with skipCache. */
   refreshCache?: boolean
   cacheTtlMs?: number
 }>

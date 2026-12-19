@@ -1,5 +1,5 @@
 import {
-  type ApiError,
+  ApiError,
   type CategoryRef,
   type ListProductsOptions,
   type ProductListResponse,
@@ -9,9 +9,10 @@ import {
 } from '../api/index.ts'
 import type { ProductDefinition } from '../products/types.ts'
 import { CANONICAL_MALL_SLUG, formatMinorCurrency } from './catalogueState.ts'
-import { approvedModelMedia } from './productDetail.ts'
+import { approvedModelMedia, presentDetailStock } from './productPresentation.ts'
 
 export const CATALOGUE_PAGE_SIZE = 24
+export const MAX_CATALOGUE_RESULTS = 240
 export const CATALOGUE_SEARCH_DEBOUNCE_MS = 300
 export const CATALOGUE_MAX_SEARCH_LENGTH = 80
 
@@ -57,13 +58,14 @@ export type CatalogueBrowseState = Readonly<{
   hasMore: boolean
   nextCursor: string | null
   knownCategories: Readonly<Record<string, CategoryRef>>
+  resultLimitReached: boolean
   error: ApiError | null
   paginationError: ApiError | null
   lastUpdatedAt: string | null
 }>
 
 export type CardStockDisplay = Readonly<{
-  kind: 'in_stock' | 'out_of_stock' | 'stale'
+  kind: 'in_stock' | 'out_of_stock' | 'stale' | 'unavailable'
   label: string
 }>
 
@@ -114,6 +116,7 @@ export function toListProductsOptions(
     cursor?: string | null
     signal?: AbortSignal
     skipCache?: boolean
+    refreshCache?: boolean
   }>,
 ): ListProductsOptions {
   const normalizedQ = normalizeSearchInput(query.q)
@@ -135,11 +138,12 @@ export function toListProductsOptions(
     cursor: extra?.cursor && extra.cursor.length > 0 ? extra.cursor : undefined,
     signal: extra?.signal,
     skipCache: extra?.skipCache,
+    refreshCache: extra?.refreshCache,
   }
 }
 
 export function makeCatalogueItemKey(item: ProductSummary): string {
-  return `${item.store.slug}::${item.product_code}`
+  return JSON.stringify([item.store.slug, item.product_code])
 }
 
 export function createInitialCatalogueBrowseState(): CatalogueBrowseState {
@@ -152,6 +156,7 @@ export function createInitialCatalogueBrowseState(): CatalogueBrowseState {
     hasMore: false,
     nextCursor: null,
     knownCategories: {},
+    resultLimitReached: false,
     error: null,
     paginationError: null,
     lastUpdatedAt: null,
@@ -191,11 +196,6 @@ export function applyCataloguePageSuccess(
   mode: CatalogueLoadMode,
   updatedAt: string,
 ): CatalogueBrowseState {
-  const knownCategories: Record<string, CategoryRef> = { ...previous.knownCategories }
-  for (const item of response.items) {
-    knownCategories[item.category.slug] = item.category
-  }
-
   const mergedItems: ProductSummary[] = []
   const seenKeys = new Set<string>()
 
@@ -217,17 +217,27 @@ export function applyCataloguePageSuccess(
     }
   }
 
+  const items = mergedItems.slice(0, MAX_CATALOGUE_RESULTS)
+  const knownCategories: Record<string, CategoryRef> = Object.create(null)
+  for (const item of items) knownCategories[item.category.slug] = item.category
+  const resultLimitReached = mergedItems.length > items.length ||
+    (items.length === MAX_CATALOGUE_RESULTS && response.pagination.has_more)
+  const repeatedCursor = mode === 'more' && response.pagination.next_cursor === previous.nextCursor
+  const hasMore = !resultLimitReached && !repeatedCursor && response.pagination.has_more && response.pagination.next_cursor !== null
   return {
     ...previous,
     status: 'ready',
     hasLoadedOnce: true,
     isStale: false,
-    items: mergedItems,
-    hasMore: response.pagination.has_more && response.pagination.next_cursor !== null,
-    nextCursor: response.pagination.next_cursor,
+    items,
+    hasMore,
+    nextCursor: hasMore ? response.pagination.next_cursor : null,
     knownCategories,
+    resultLimitReached,
     error: null,
-    paginationError: null,
+    paginationError: repeatedCursor ? new ApiError({
+      status: 0, code: 'invalid_cursor', title: 'The catalogue returned a repeated page cursor.',
+    }) : null,
     lastUpdatedAt: updatedAt,
   }
 }
@@ -263,16 +273,13 @@ export function formatCatalogueCardStock(item: ProductSummary, isStale: boolean)
       label: 'Availability unconfirmed (stale)',
     }
   }
-  const available = item.availability.in_stock && item.availability.available_quantity > 0
-  return available
+  const stock = presentDetailStock(item.availability, false)
+  return stock.kind === 'in_stock'
     ? {
         kind: 'in_stock',
         label: `In stock (${item.availability.available_quantity} available)`,
       }
-    : {
-        kind: 'out_of_stock',
-        label: 'Out of stock',
-      }
+    : stock
 }
 
 export function formatCataloguePrice(item: ProductSummary, isStale: boolean): string | null {

@@ -33,7 +33,7 @@ export type {
   VariantSummary,
 } from './types.ts'
 
-export { apiClient, createApiClient, isApiError } from './client.ts'
+export { apiClient, createApiClient, getResponseSequence, isApiError, resolveCacheControlTtlMs } from './client.ts'
 export type { ApiClient, ApiClientConfig, ResponseValidator } from './client.ts'
 
 export {
