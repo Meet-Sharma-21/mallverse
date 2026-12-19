@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import Arrival from './home/Arrival'
 import type { ProductSummary } from './api/index.ts'
 import { CatalogueView, CommerceProvider, CommerceStatusBar, useCommerce } from './commerce/index.ts'
 import { ProductDetailsPanel } from './commerce/ProductDetailsPanel.tsx'
@@ -15,6 +16,24 @@ const GrandAtrium = lazy(() => import('./world/atrium/GrandAtrium'))
 const MallExperience = lazy(() => import('./world/mall/MallExperience'))
 const isPreview = import.meta.env.DEV && import.meta.env.MODE === premiumPreviewMode
 const [featuredProduct] = productCatalogue
+const experiences = [
+  ['explore', 'Explore Mall'],
+  ['showroom', 'NexTech Showroom'],
+  ['exterior', 'Mall Exterior'],
+  ['atrium', 'Grand Atrium'],
+  ['catalogue', 'Catalogue'],
+  ['product', 'Product Experience'],
+] as const
+type Experience = typeof experiences[number][0]
+
+function currentView() {
+  return experiences.find(([id]) => location.hash === '#' + id)?.[0]
+}
+
+function subscribeToNavigation(update: () => void) {
+  window.addEventListener('hashchange', update)
+  return () => window.removeEventListener('hashchange', update)
+}
 
 type CatalogueEntry = Readonly<{
   item: ProductSummary
@@ -23,9 +42,12 @@ type CatalogueEntry = Readonly<{
   defaultSkuMeta?: DefaultSkuCandidate
 }>
 
-function AppContent() {
+function AppContent({ view }: { view: Experience }) {
+  // The experience hashes are routes, so the browser has no anchor to scroll to.
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [])
   const { getProductView } = useCommerce()
-  const [view, setView] = useState<'explore' | 'showroom' | 'catalogue' | 'product' | 'exterior' | 'atrium'>('showroom')
   const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
   const [catalogueEntry, setCatalogueEntry] = useState<CatalogueEntry | null>(null)
   const [directoryStore, setDirectoryStore] = useState('')
@@ -64,18 +86,14 @@ function AppContent() {
   return (
     <div className="showcase">
       <header className="masthead">
-        <div><span>Mall</span>Verse</div>
+        <a className="home-link" href="#" aria-label="MallVerse home" title="Return home">
+          <svg aria-hidden="true" width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M17 8H2m6-6L2 8l6 6" />
+          </svg>
+          <span>Mall</span>Verse
+        </a>
         <nav aria-label="Experience">
-          {(
-            [
-              ['explore', 'Explore Mall'],
-              ['showroom', 'NexTech Showroom'],
-              ['exterior', 'Mall Exterior'],
-              ['atrium', 'Grand Atrium'],
-              ['catalogue', 'Catalogue'],
-              ['product', 'Product Experience'],
-            ] as const
-          ).map(([id, label]) => (
+          {experiences.map(([id, label]) => (
             <button
               key={id}
               aria-pressed={view === id}
@@ -83,7 +101,7 @@ function AppContent() {
                 catalogueTrigger.current = null
                 setCatalogueEntry(null)
                 setDirectoryStore('')
-                setView(id)
+                location.hash = id
                 if (event.detail > 0) event.currentTarget.blur()
               }}
             >
@@ -95,12 +113,12 @@ function AppContent() {
       <main>
       <CommerceStatusBar onShowroom={() => {
         setCatalogueEntry(null)
-        setView('showroom')
+        location.hash = 'showroom'
       }} onCatalogue={store => {
         catalogueTrigger.current = null
         setCatalogueEntry(null)
         setDirectoryStore(store)
-        setView('catalogue')
+        location.hash = 'catalogue'
       }} />
       {isPreview && (view === 'explore' || view === 'showroom' || view === 'product' || catalogueModel) && (
         <label className="product-picker">
@@ -173,9 +191,11 @@ function AppContent() {
 }
 
 export default function App() {
+  const view = useSyncExternalStore(subscribeToNavigation, currentView)
+  if (!view) return <Arrival experiences={experiences} />
   return (
     <CommerceProvider knownDescriptors={productCatalogue}>
-      <AppContent />
+      <AppContent view={view} />
     </CommerceProvider>
   )
 }
