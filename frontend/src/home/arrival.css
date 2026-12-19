@@ -1,8 +1,9 @@
 .arrival-story::after {
   content: "";
   display: block;
-  height: 405vh;
-  height: 405svh;
+  /* Six 135svh beats, including the slower passage through the two thresholds. */
+  height: 810vh;
+  height: 810svh;
 }
 
 .arrival {
@@ -77,6 +78,11 @@
 }
 
 .arrival[data-atrium] .arrival-view::after { opacity: 0.84; }
+
+.arrival[data-chapter="passage"] .arrival-view::before { opacity: 0; }
+.arrival[data-chapter="passage"] .arrival-view::after { opacity: 0.45; }
+.arrival[data-chapter="passage"] .arrival-header { text-shadow: 0 1px 6px #101112; }
+.arrival[data-chapter="passage"] .arrival-actions a:last-child:not(:hover) { background: #101112aa; }
 
 .arrival[data-collection] .arrival-view::before {
   opacity: 1;
@@ -189,6 +195,7 @@
 
 .arrival[data-architecture] .arrival-opening,
 .arrival:not([data-architecture]) .arrival-architecture,
+.arrival[data-chapter="passage"] .arrival-architecture,
 .arrival[data-atrium] .arrival-architecture,
 .arrival:not([data-atrium]) .arrival-atrium,
 .arrival[data-collection] .arrival-atrium,
@@ -203,6 +210,7 @@
   }
   .arrival[data-architecture] .arrival-opening,
   .arrival:not([data-architecture]) .arrival-architecture,
+  .arrival[data-chapter="passage"] .arrival-architecture,
   .arrival[data-atrium] .arrival-architecture,
   .arrival:not([data-atrium]) .arrival-atrium,
   .arrival[data-collection] .arrival-atrium,
@@ -210,11 +218,17 @@
     transition: opacity 180ms ease, transform 240ms ease, visibility 0s 180ms;
   }
   .arrival[data-architecture] .arrival-opening,
+  .arrival[data-chapter="passage"] .arrival-architecture,
   .arrival[data-atrium] .arrival-architecture,
   .arrival[data-collection] .arrival-atrium { transform: translateY(-1rem); }
   .arrival:not([data-architecture]) .arrival-architecture,
   .arrival:not([data-atrium]) .arrival-atrium,
   .arrival:not([data-collection]) .arrival-collection { transform: translateY(1rem); }
+
+  @media (aspect-ratio > 1/1) {
+    .arrival-actions { transition: transform 580ms ease; }
+    .arrival[data-chapter="passage"] .arrival-actions { transform: translateY(clamp(0px, 35vh - 112px, 18vh)); }
+  }
 }
 
 .arrival-copy p:first-child {
@@ -377,6 +391,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .arrival-story::after { height: 405vh; height: 405svh; }
   .arrival[data-atrium] .arrival-view {
     background: var(--interior), var(--obsidian) var(--opening);
   }

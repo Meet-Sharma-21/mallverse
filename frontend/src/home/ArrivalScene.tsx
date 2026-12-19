@@ -1,37 +1,22 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { DirectionalLight, MathUtils, Mesh, MeshPhysicalMaterial, NeutralToneMapping, PerspectiveCamera } from 'three'
-import type { createArrivalAtrium } from './arrivalAtrium'
+import {
+  Color, DirectionalLight, HemisphereLight, MathUtils, Mesh, MeshPhysicalMaterial,
+  NeutralToneMapping, PerspectiveCamera, type Texture,
+} from 'three'
+import type { ArrivalAtrium } from './arrivalAtrium'
+import { advanceTravel, collectionStart, sampleArrival } from './arrivalPath'
 import { buildExterior } from '../world/exterior/architecture'
 import { loadExteriorDaylight } from '../world/exterior/daylight'
-import { exteriorLayout } from '../world/exterior/layout'
+import { lightingTransition } from '../world/mall/portalLighting'
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const skyLight = new Color('#e9ecf1')
+const groundLight = new Color('#b99477')
 type SceneProps = {
-  scroll: RefObject<{ progress: number; atrium: boolean; collection: boolean }>
+  scroll: RefObject<number>
   registerWake: (listener: (() => void) | null) => void
-}
-
-// Shift the lens instead of tilting the building. The canopy stays in the
-// right third on wide screens and above the headline in portrait.
-function compose(camera: PerspectiveCamera, aspect: number, intro: number, t: number) {
-  const wide = aspect > 1
-  const remaining = (1 - intro) ** 2
-  const startX = wide ? 32 + 5 * remaining : 17 + 3 * remaining
-  const startZ = wide ? 83 + 4 * remaining : 94 + 3 * remaining
-  const canopy = exteriorLayout.canopy.z[1]
-  // Sweep across the plaza first, then descend along the entrance axis.
-  camera.position.set(
-    MathUtils.lerp(startX, wide ? 7 : 4.8, t * (1.6 - 0.6 * t)),
-    MathUtils.lerp(4.25 + 1.25 * remaining, 1.8, t),
-    MathUtils.lerp(startZ, canopy + (wide ? 17.5 : 19), t * (0.3 + 0.7 * t)),
-  )
-  camera.lookAt(0, camera.position.y, canopy)
-  const startAnchor = wide ? MathUtils.clamp(0.48 + 0.36 / aspect, 0.65, 0.735) : 0.46
-  const anchor = MathUtils.lerp(startAnchor, wide ? 0.69 : 0.5, t)
-  camera.fov = wide ? 46 : 60
-  const shift = wide ? -0.225 - 0.085 * t : -0.018 - 0.015 * t
-  camera.setViewOffset(aspect, 1, (0.5 - anchor) * aspect, shift, aspect, 1)
+  present: (progress: number, still?: boolean) => void
 }
 
 // This material belongs to the landing scene. Shade the curtain-wall joints
@@ -60,53 +45,87 @@ function lightGlass(glass: MeshPhysicalMaterial) {
   }
 }
 
-function ArrivalSequence({ scroll, registerWake }: SceneProps) {
+function ArrivalSequence({ scroll, registerWake, present }: SceneProps) {
   const sun = useRef<DirectionalLight>(null)
+  const hemi = useRef<HemisphereLight>(null)
   const get = useThree(state => state.get)
   const intro = useRef(0)
   const travel = useRef(0)
   const planted = useRef(false)
   const glass = useRef<MeshPhysicalMaterial>(null)
-  const atrium = useRef<ReturnType<typeof createArrivalAtrium> | null>(null)
+  const sky = useRef<Texture>(null)
+  const plaza = useRef<ReturnType<typeof buildExterior> | null>(null)
+  const atrium = useRef<ArrivalAtrium | null>(null)
 
   useLayoutEffect(() => {
-    const { gl, invalidate } = get()
+    const { gl, scene, camera, invalidate } = get()
     let requested = false
     let mounted = true
-    // Start once on the approach. Reversing direction retains the prepared room.
+    let cancelBake: (() => void) | undefined
+    const unavailable = () => {
+      if (!mounted) return
+      gl.domElement.classList.add('atrium-unavailable')
+      invalidate()
+    }
     const update = () => {
-      if (!reducedMotion.matches && scroll.current.progress >= 0.75 && !requested) {
+      if (!gl.domElement.classList.contains('arrival-ready')) present(scroll.current, true)
+      // Start when the visitor scrolls past Discover, before the first
+      // editorial change. A stationary homepage only needs the exterior.
+      if (!reducedMotion.matches && scroll.current > 0.08 && !requested) {
         requested = true
-        void import('./arrivalAtrium').then(({ createArrivalAtrium }) => {
-          if (mounted) atrium.current = createArrivalAtrium(gl, invalidate)
-        }).catch(() => {
-          if (mounted) gl.domElement.classList.add('atrium-unavailable')
-        })
+        void import('./arrivalAtrium').then(({ prepareAtrium }) => {
+          if (!mounted) return
+          cancelBake = prepareAtrium(gl, scene, camera, invalidate, room => {
+            atrium.current = room
+          }, unavailable)
+        }).catch(unavailable)
       }
       invalidate()
     }
-    registerWake(() => { if (!reducedMotion.matches) update() })
+    registerWake(() => {
+      if (scroll.current < collectionStart || travel.current !== collectionStart) update()
+    })
     reducedMotion.addEventListener('change', update)
     update()
     return () => {
       mounted = false
       registerWake(null)
       reducedMotion.removeEventListener('change', update)
+      cancelBake?.()
       atrium.current?.dispose()
       atrium.current = null
     }
-  }, [get, registerWake, scroll])
+  }, [get, registerWake, scroll, present])
 
   useLayoutEffect(() => {
     const { scene, gl, invalidate } = get()
     planted.current = false
     const exterior = buildExterior(Math.min(4, gl.capabilities.getMaxAnisotropy()), invalidate, () => {
       if (sun.current) sun.current.shadow.needsUpdate = true
-    }, { onVegetationReady: () => { planted.current = true } })
+    }, { connectedPortal: true, entranceLighting: true, onVegetationReady: () => { planted.current = true } })
+    // Two fine frosted safety bands make the sliding glass legible at eye level.
+    const pane = exterior.doors.glazing
+    pane.envMapIntensity = 1.45
+    pane.onBeforeCompile = shader => {
+      shader.vertexShader = 'varying vec2 panelUv;\n' + shader.vertexShader.replace(
+        '#include <uv_vertex>', '#include <uv_vertex>\n panelUv = uv;',
+      )
+      shader.fragmentShader = 'varying vec2 panelUv;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', `
+          float line = abs(abs(panelUv.y - 0.34) - 0.009);
+          float frost = 1.0 - smoothstep(0.001, 0.003 + fwidth(line), line);
+          outgoingLight = mix(outgoingLight, vec3(0.86, 0.77, 0.61), frost * 0.82);
+          diffuseColor.a = max(diffuseColor.a, 0.68 * frost);
+          #include <opaque_fragment>
+        `,
+      )
+    }
+    plaza.current = exterior
     scene.add(exterior.zone)
     const releaseDaylight = loadExteriorDaylight(scene, gl, invalidate, {
-      onSkyReady(sky) {
-        scene.background = sky
+      onSkyReady(texture) {
+        sky.current = texture
+        scene.background = texture
         scene.backgroundRotation.y = 0.2
       },
       onEnvironmentReady(environment) {
@@ -125,62 +144,78 @@ function ArrivalSequence({ scroll, registerWake }: SceneProps) {
       // The generated reflection target is lost along with its WebGL context.
       scene.environment = null
       gl.domElement.classList.remove('arrival-ready')
+      present(scroll.current, true)
     }
     gl.domElement.addEventListener('webglcontextlost', showStill)
     return () => {
       gl.domElement.removeEventListener('webglcontextlost', showStill)
+      sky.current = null
+      plaza.current = null
       glass.current = null
       scene.background = scene.environment = null
       releaseDaylight()
       scene.remove(exterior.zone)
       exterior.dispose()
     }
-  }, [get])
+  }, [get, present, scroll])
 
   useFrame(({ camera, size, gl, scene, invalidate }, delta) => {
-    if (!(camera instanceof PerspectiveCamera) || !size.width || !size.height) return
+    const exterior = plaza.current
+    const light = hemi.current
+    if (!exterior || !light || !sun.current || !(camera instanceof PerspectiveCamera) || !size.width || !size.height) return
     const room = atrium.current
-    const { progress, atrium: requested, collection } = scroll.current
-    const inside = !!room?.ready && !reducedMotion.matches && requested
-    if (planted.current && scene.environment && scene.background) {
-      // Hold the entrance pose during the dissolve, including fast reversals.
-      const atEntrance = inside ? room.mix < 1 : !!room?.mix
-      const target = atEntrance ? 1 : Math.min(inside ? 2 : 1, progress)
+    const fallback = reducedMotion.matches || gl.domElement.classList.contains('atrium-unavailable')
+    const requested = Math.min(scroll.current, collectionStart)
+    const dt = Math.min(delta, 0.05)
+    if (planted.current && scene.environment && sky.current) {
+      // A restored page can start at any depth. Hold its poster until the
+      // requested geometry is ready. During normal travel wait on the plaza.
+      const target = fallback ? 0 : Math.min(requested, room?.ready ? collectionStart : 1)
       if (!gl.domElement.classList.contains('arrival-ready')) {
-        // On a deep scroll restoration keep the still until the right room is visible.
-        if (!requested || room?.mix === 1 || reducedMotion.matches) {
-          gl.domElement.classList.add('arrival-ready')
-        }
+        if (!fallback && requested > 1 && !room?.ready) return
+        gl.domElement.classList.add('arrival-ready')
         travel.current = target
       }
-      if (reducedMotion.matches) travel.current = 0
+      if (fallback) travel.current = 0
       else if (travel.current !== target) {
-        // The first demand frame can include seconds of idle time.
-        const dt = Math.min(delta, 1 / 30)
-        const eased = MathUtils.damp(travel.current, target, 14, dt)
-        // A large wheel flick or End key should still reveal the full interior arc.
-        const step = 0.72 * dt
-        const next = room?.mix ? MathUtils.clamp(eased, travel.current - step, travel.current + step) : eased
-        travel.current = Math.abs(target - next) < 0.0005 ? target : next
-        invalidate()
+        travel.current = advanceTravel(travel.current, target, dt)
+        if (travel.current !== target) invalidate()
       } else if (target === 0 && intro.current < 1) {
         intro.current = Math.min(1, intro.current + Math.min(delta, 0.08) / 5.5)
         invalidate()
       }
+      present(fallback ? requested : travel.current, fallback)
     }
+
     const aspect = size.width / size.height
-    const exterior = () => {
-      const t = MathUtils.smoothstep(travel.current, 0, 1)
-      compose(camera, aspect, intro.current, t)
-      // Lift the shadowed canopy and cloud detail with the existing filtered sky.
-      scene.environmentIntensity = 0.84 + 0.18 * t
-      if (glass.current) glass.current.envMapIntensity = 2.4 + 0.5 * t
-      gl.render(scene, camera)
+    const pose = sampleArrival(travel.current, aspect, intro.current)
+    camera.position.set(pose.x, pose.y, pose.z)
+    camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ')
+    camera.fov = pose.fov
+    camera.setViewOffset(aspect, 1, (0.5 - pose.anchor) * aspect, pose.shift, aspect, 1)
+
+    const z = pose.z
+    const approach = MathUtils.smoothstep(travel.current, 0, 1)
+    const blend = 1 - MathUtils.smoothstep(z, lightingTransition.inside, lightingTransition.outside)
+    // Distant glazing reflects the plaza. Reveal the actual lobby behind it
+    // as the lens moves under the canopy, well before the leaves slide apart.
+    exterior.doors.present(pose.doors, 0.28 + 0.72 * MathUtils.smoothstep(z, 55, 72))
+    exterior.zone.visible = z >= 39.6
+    scene.environmentIntensity = MathUtils.lerp(0.84 + 0.18 * approach, 1, blend)
+    if (glass.current) glass.current.envMapIntensity = 2.4 + 0.5 * approach
+    if (room?.ready) {
+      // The canopy and vestibule ceiling occlude both skies here. The two
+      // environments remain bound to their own surfaces throughout the shot.
+      scene.background = z < 46 ? room.sky : sky.current
+      scene.backgroundRotation.y = z < 46 ? 0 : 0.2
+      scene.backgroundIntensity = z < 46 ? 0.74 : 1
+      sun.current.intensity = 3.6 * (1 - blend)
+      light.color.lerpColors(skyLight, room.hemi.color, blend)
+      light.groundColor.lerpColors(groundLight, room.hemi.groundColor, blend)
+      light.intensity = MathUtils.lerp(0.46, room.hemi.intensity, blend)
+      room.update(z, blend, dt, travel.current >= collectionStart)
     }
-    if (room?.ready && (room.mix > 0 || (inside && travel.current >= 1))) {
-      room.render(inside, travel.current, aspect, reducedMotion.matches ? 1 : Math.min(delta, 0.05), exterior, collection)
-    } else exterior()
-  }, 1)
+  })
 
   return (
     <>
@@ -189,7 +224,7 @@ function ArrivalSequence({ scroll, registerWake }: SceneProps) {
         <planeGeometry args={[2400, 2400]} />
         <meshStandardMaterial color="#c1bcb1" roughness={1} />
       </mesh>
-      <hemisphereLight args={['#e9ecf1', '#b99477', 0.46]} />
+      <hemisphereLight ref={hemi} args={['#e9ecf1', '#b99477', 0.46]} />
       <directionalLight ref={sun} castShadow position={[-107, 59, 86]} intensity={3.6} color="#ffd2a0"
         shadow-camera-left={-80} shadow-camera-right={103} shadow-camera-top={77} shadow-camera-bottom={-80}
         shadow-camera-near={46} shadow-camera-far={235} shadow-mapSize={[2048, 2048]}

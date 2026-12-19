@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import Collection from './Collection'
+import { chapterAt, storyLength } from './arrivalPath'
 import './arrival.css'
 
 const ArrivalScene = lazy(() => import('./ArrivalScene'))
@@ -16,13 +17,29 @@ export default function Arrival({ experiences }: {
 }) {
   const story = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const scroll = useRef({ progress: 0, atrium: false, collection: false })
+  const scroll = useRef(0)
   const [inCollection, setInCollection] = useState(false)
   const chapterLength = useRef(1)
   const wake = useRef<(() => void) | null>(null)
+  // WebGL reports the position it actually drew. A fast wheel flick or a
+  // pending interior load must never get the editorial ahead of the lens.
+  const present = useCallback((progress: number, still = false) => {
+    const frame = stage.current
+    if (!frame) return
+    const shot = chapterAt(progress)
+    // There is no passage footage between the two static fallback images.
+    const chapter = still && shot === 'passage' ? (progress < 3 ? 'architecture' : 'atrium') : shot
+    if (frame.dataset.chapter === chapter) return
+    frame.dataset.chapter = chapter
+    frame.toggleAttribute('data-architecture', chapter !== 'arrival')
+    frame.toggleAttribute('data-atrium', chapter === 'atrium' || chapter === 'collection')
+    frame.toggleAttribute('data-collection', chapter === 'collection')
+    setInCollection(chapter === 'collection')
+  }, [])
   const registerWake = useCallback((listener: (() => void) | null) => {
     wake.current = listener
-  }, [])
+    if (!listener) present(scroll.current, true)
+  }, [present])
 
   useLayoutEffect(() => {
     const track = story.current
@@ -30,25 +47,16 @@ export default function Arrival({ experiences }: {
     if (!track || !frame) return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const update = () => {
-      const progress = Math.min(3, Math.max(0, window.scrollY / chapterLength.current))
-      if (progress === scroll.current.progress) return
-      const nextCollection = progress >= 2.12
-      scroll.current.progress = progress
-      scroll.current.atrium = progress >= 1.08
-      scroll.current.collection = nextCollection
-      // Finish each text transition even if the user stops halfway down.
+      const progress = Math.min(storyLength, Math.max(0, window.scrollY / chapterLength.current))
+      scroll.current = progress
       frame.toggleAttribute('data-scrolled', progress > 0.08)
-      frame.toggleAttribute('data-architecture', progress >= 0.34)
-      frame.toggleAttribute('data-atrium', scroll.current.atrium)
-      frame.toggleAttribute('data-collection', nextCollection)
-      const depth = reducedMotion.matches ? 0 : Math.min(1, Math.max(0, progress - 2))
+      const depth = reducedMotion.matches ? 0 : Math.max(0, progress - (storyLength - 1))
       frame.style.setProperty('--collection-depth', depth.toFixed(4))
-      setInCollection(prev => (prev === nextCollection ? prev : nextCollection))
-      wake.current?.()
+      if (wake.current && !reducedMotion.matches) wake.current()
+      else present(progress, true)
     }
     const measure = () => {
-      // Each camera move has the original 135svh of scroll travel.
-      chapterLength.current = Math.max(1, (track.offsetHeight - frame.offsetHeight) / 3)
+      chapterLength.current = Math.max(1, (track.offsetHeight - frame.offsetHeight) / storyLength)
       update()
     }
     const observer = new ResizeObserver(measure)
@@ -56,18 +64,20 @@ export default function Arrival({ experiences }: {
     observer.observe(frame)
     measure()
     window.addEventListener('scroll', update, { passive: true })
+    reducedMotion.addEventListener('change', update)
     return () => {
       observer.disconnect()
       window.removeEventListener('scroll', update)
+      reducedMotion.removeEventListener('change', update)
     }
-  }, [])
+  }, [present])
 
   return (
     <div className="arrival-story" ref={story}>
       <div className="arrival" ref={stage}>
         <div className="arrival-view" aria-hidden="true">
           <SceneBoundary>
-            <Suspense fallback={null}><ArrivalScene scroll={scroll} registerWake={registerWake} /></Suspense>
+            <Suspense fallback={null}><ArrivalScene scroll={scroll} registerWake={registerWake} present={present} /></Suspense>
           </SceneBoundary>
         </div>
         <header className="arrival-header">

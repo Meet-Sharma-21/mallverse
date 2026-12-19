@@ -10,7 +10,7 @@ type ExteriorLayout = Readonly<{
   skylight: PlanBounds & { eave: number; crest: number }
   plaza: PlanBounds
   approach: PlanBounds
-  entrance: { readonly x: Range; outerZ: number; innerZ: number; height: number; dividerWidth: number }
+  entrance: { readonly x: Range; outerZ: number; innerZ: number; height: number; dividerWidth: number; railOffset: number }
   canopy: PlanBounds & { underside: number; readonly supports: readonly PlanPoint[] }
   landscaping: readonly PlanBounds[]
   spawn: PlayerTransform
@@ -24,7 +24,7 @@ export const exteriorLayout = {
   skylight: { x: [-20, 20], z: [-17, 17], eave: 25, crest: 28 },
   plaza: { x: [-64, 64], z: [45, 77] },
   approach: { x: [-6, 6], z: [45, 77] },
-  entrance: { x: [-4, 4], outerZ: 45, innerZ: 40, height: 3.6, dividerWidth: 0.8 },
+  entrance: { x: [-4, 4], outerZ: 45, innerZ: 40, height: 3.6, dividerWidth: 0.8, railOffset: 0.12 },
   canopy: { x: [-18, 18], z: [45, 55], underside: 5, supports: [[-12.5, 53], [12.5, 53]] },
   landscaping: [{ x: [-55, -14], z: [49, 70] }, { x: [14, 55], z: [49, 70] }],
   spawn: { position: [0, 0, 65], yaw: Math.PI },

@@ -66,8 +66,8 @@ export function createAtriumSky() {
 
 // Bake ground-floor skylight visibility (R), architectural contact occlusion (G),
 // and storefront/arrival warm spill (B) into one 512x512 RGBA DataTexture (1 MiB).
-export function createAtriumPlanLighting() {
-  const size = 512
+const size = 512
+export function bakeAtriumPlanLighting() {
   const data = new Uint8Array(size * size * 4)
   const minX = building.x[0], maxX = building.x[1]
   const minZ = building.z[0], maxZ = building.z[1]
@@ -227,6 +227,10 @@ export function createAtriumPlanLighting() {
     }
   }
 
+  return data
+}
+
+export function createAtriumPlanLighting(data = bakeAtriumPlanLighting()) {
   const texture = new DataTexture(data, size, size, RGBAFormat)
   texture.name = 'Atrium plan daylight and contact occlusion'
   texture.minFilter = LinearMipmapLinearFilter

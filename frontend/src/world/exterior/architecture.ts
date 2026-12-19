@@ -18,6 +18,7 @@ function canvas(width: number, height: number) {
 
 export type ExteriorBuildOptions = {
   connectedPortal?: boolean
+  entranceLighting?: boolean
   onVegetationReady?: () => void
 }
 
@@ -31,6 +32,16 @@ export function buildExterior(
   const surfaces = new ExteriorSurfaces(connected)
   buildFacade(surfaces, connected)
   const beds = buildArrival(surfaces, connected)
+  if (options.entranceLighting) {
+    // Recessed guide lights continue the canopy rhythm to the lobby jambs.
+    // Share the existing metal and diffuser batches and cast no new lights.
+    const { height, innerZ, outerZ } = exteriorLayout.entrance
+    const z = (innerZ + outerZ) / 2
+    for (const x of [-3.82, -0.58, 0.58, 3.82]) {
+      surfaces.box('bronze', [x, height - 0.013, z], [0.105, 0.026, outerZ - innerZ])
+      surfaces.box('light', [x, height - 0.029, z], [0.045, 0.008, outerZ - innerZ - 0.24])
+    }
+  }
   const boundaries = surfaces.finish()
   const doors = buildEntranceDoors(boundaries, invalidate, refreshShadows)
   surfaces.zone.add(doors.group)

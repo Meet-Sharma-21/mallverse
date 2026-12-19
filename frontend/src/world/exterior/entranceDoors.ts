@@ -20,8 +20,7 @@ const inner = entrance.dividerWidth / 2
 const outer = entrance.x[1]
 const width = outer - inner
 const closedCentre = (inner + outer) / 2
-const railOffset = 0.12
-const z = entrance.outerZ + railOffset
+const z = entrance.outerZ + entrance.railOffset
 const depth = 0.09
 const bottom = 0.025
 const top = entrance.height - 0.09
@@ -93,7 +92,24 @@ export function buildEntranceDoors(bounds: Bounds, invalidate: () => void, refre
 
   return {
     group,
+    glazing,
     get revision() { return revision },
+    // The landing camera can scrub in either direction without running the
+    // player proximity simulation or scheduling a delayed close.
+    present(fraction: number, opacity: number) {
+      // The 70 mm frame is already under the deep canopy shadow. Keep the
+      // landing's static sun map independent of the moving leaves.
+      frame.castShadow = false
+      glazing.opacity = opacity
+      const offset = width * Math.max(0, Math.min(1, fraction))
+      if (lanes.every(lane => lane.offset === offset)) return
+      for (const lane of lanes) {
+        lane.offset = offset
+        place(lane)
+      }
+      frame.instanceMatrix.needsUpdate = true
+      revision++
+    },
     update(player: PlayerTransform, delta: number) {
       const [x, , playerZ] = player.position
       const dt = Math.min(delta, 1 / 30)

@@ -31,8 +31,10 @@ export function buildArrival(scene: ExteriorSurfaces, connectedPortal = false) {
     scene.box('bronze', [centre, entrance.height / 2, entrance.outerZ - 0.2],
       [x === 0 ? entrance.dividerWidth : 0.32, entrance.height, 0.4], 0, x === 0 ? 'divider' : 'jamb')
     if (x !== 0) {
-      scene.box('copper', [centre, entrance.height / 2, entrance.outerZ - depth / 2],
-        [0.32, entrance.height, depth], 0, 'jamb')
+      // End the return at the back of the 40 cm bronze jamb. Overlapping
+      // their outside faces makes the reveals flicker at eye level.
+      scene.box('copper', [centre, entrance.height / 2, entrance.innerZ + (depth - 0.4) / 2],
+        [0.32, entrance.height, depth - 0.4], 0, 'jamb')
       scene.box('light', [x + Math.sign(x) * 0.12, entrance.height / 2, entrance.outerZ + 0.005],
         [0.034, entrance.height, 0.012])
     }

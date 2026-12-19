@@ -25,6 +25,7 @@ function createBatches(
   onTrackSettled: (track: 'furniture' | 'landscaping') => void,
   reflectionOptions?: FloorReflectionOptions,
   connectedNexTech = false,
+  lightingData?: Uint8Array<ArrayBuffer>,
 ) {
   const group = new Group()
   group.name = 'Grand Atrium architecture'
@@ -38,7 +39,7 @@ function createBatches(
   const owned = new Set<BufferGeometry>(Object.values(geometry))
   const meshes: InstancedMesh[] = []
 
-  const planLighting = createAtriumPlanLighting()
+  const planLighting = createAtriumPlanLighting(lightingData)
   const floorPattern = buildFloorPattern(planLighting, materials, reflectionOptions)
   const fountain = buildFountain(planLighting, materials)
   const notifyTrack = (track: 'furniture' | 'landscaping') => {
@@ -513,6 +514,7 @@ function addGround(scene: Build, connectedPortal = false, connectedNexTech = fal
 }
 
 export type AtriumBuildOptions = {
+  lightingData?: Uint8Array<ArrayBuffer>
   connectedPortal?: boolean
   connectedNexTech?: boolean
   onResourcesReady?: () => void
@@ -536,7 +538,7 @@ export function buildAtrium(
       options.onResourcesReady?.()
     }
   }
-  const scene = createBatches(anisotropy, onReady, markSettled, options.reflectionOptions, options.connectedNexTech)
+  const scene = createBatches(anisotropy, onReady, markSettled, options.reflectionOptions, options.connectedNexTech, options.lightingData)
   addGround(scene, connected, options.connectedNexTech)
   addArrival(scene, connected)
   addFrontages(scene, options.connectedNexTech === true)
