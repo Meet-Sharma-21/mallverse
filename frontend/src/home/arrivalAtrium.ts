@@ -96,7 +96,7 @@ export function createArrivalAtrium(gl: WebGLRenderer, invalidate: () => void) {
   return {
     get ready() { return ready },
     get mix() { return mix },
-    render(inside: boolean, progress: number, aspect: number, delta: number, exterior: () => void) {
+    render(inside: boolean, progress: number, aspect: number, delta: number, exterior: () => void, paused = false) {
       // Finish the dissolve even if scrolling stops, and reverse it in place.
       mix = MathUtils.clamp(mix + (inside ? delta : -delta) / 0.86, 0, 1)
       const blending = mix > 0 && mix < 1
@@ -120,7 +120,8 @@ export function createArrivalAtrium(gl: WebGLRenderer, invalidate: () => void) {
       }
       compose(camera, aspect, progress)
       // Let the fountain settle gently after the shot stops moving.
-      if (blending || progress !== lastProgress) waterTail = 2.5
+      if (paused && mix === 1) waterTail = 0
+      else if (blending || progress !== lastProgress) waterTail = 2.5
       lastProgress = progress
       elapsed += delta * MathUtils.smoothstep(waterTail, 0, 0.75)
       waterTail = Math.max(0, waterTail - delta)

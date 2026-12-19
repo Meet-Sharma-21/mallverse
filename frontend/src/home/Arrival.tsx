@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useCallback, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import Collection from './Collection'
 import './arrival.css'
 
 const ArrivalScene = lazy(() => import('./ArrivalScene'))
@@ -15,7 +16,8 @@ export default function Arrival({ experiences }: {
 }) {
   const story = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const scroll = useRef({ progress: 0, atrium: false })
+  const scroll = useRef({ progress: 0, atrium: false, collection: false })
+  const [inCollection, setInCollection] = useState(false)
   const chapterLength = useRef(1)
   const wake = useRef<(() => void) | null>(null)
   const registerWake = useCallback((listener: (() => void) | null) => {
@@ -26,20 +28,27 @@ export default function Arrival({ experiences }: {
     const track = story.current
     const frame = stage.current
     if (!track || !frame) return
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const update = () => {
-      const progress = Math.min(2, Math.max(0, window.scrollY / chapterLength.current))
+      const progress = Math.min(3, Math.max(0, window.scrollY / chapterLength.current))
       if (progress === scroll.current.progress) return
+      const nextCollection = progress >= 2.12
       scroll.current.progress = progress
       scroll.current.atrium = progress >= 1.08
+      scroll.current.collection = nextCollection
       // Finish each text transition even if the user stops halfway down.
       frame.toggleAttribute('data-scrolled', progress > 0.08)
       frame.toggleAttribute('data-architecture', progress >= 0.34)
       frame.toggleAttribute('data-atrium', scroll.current.atrium)
+      frame.toggleAttribute('data-collection', nextCollection)
+      const depth = reducedMotion.matches ? 0 : Math.min(1, Math.max(0, progress - 2))
+      frame.style.setProperty('--collection-depth', depth.toFixed(4))
+      setInCollection(prev => (prev === nextCollection ? prev : nextCollection))
       wake.current?.()
     }
     const measure = () => {
       // Each camera move has the original 135svh of scroll travel.
-      chapterLength.current = Math.max(1, (track.offsetHeight - frame.offsetHeight) / 2)
+      chapterLength.current = Math.max(1, (track.offsetHeight - frame.offsetHeight) / 3)
       update()
     }
     const observer = new ResizeObserver(measure)
@@ -83,35 +92,45 @@ export default function Arrival({ experiences }: {
           </nav>
         </header>
         <main className="arrival-copy">
-          <div className="arrival-editorial">
-            <div className="arrival-opening">
-              <p>The Art of Arrival</p>
-              <h1>A new dimension <br />of <em>shopping.</em></h1>
+          <div className="arrival-stage-grid">
+            <div className="arrival-text-col">
+              <div className="arrival-editorial">
+                <div className="arrival-opening">
+                  <p>The Art of Arrival</p>
+                  <h1>A new dimension <br />of <em>shopping.</em></h1>
+                </div>
+                <section className="arrival-architecture">
+                  <p>The Architecture</p>
+                  <h2>A study in <em>curves.</em></h2>
+                  <p className="arrival-description">Four storeys of glass catch the shifting sky. A sweep of bronze marks the entrance.</p>
+                </section>
+                <section className="arrival-atrium">
+                  <p>The Grand Atrium</p>
+                  <h2>Step into something <br /><em>extraordinary.</em></h2>
+                  <p className="arrival-description">A world of discovery, designed around you.</p>
+                </section>
+                <section className="arrival-collection">
+                  <p>The Collection</p>
+                  <h2>Exceptional <br />by <em>design.</em></h2>
+                  <p className="arrival-description">Discover the extraordinary in every detail.</p>
+                </section>
+              </div>
+              <div className="arrival-actions">
+                <a href="#explore">
+                  Enter the Mall
+                  <svg aria-hidden="true" width="23" height="18" viewBox="0 0 23 18" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <path d="M1 9h20m-7-7 7 7-7 7" />
+                  </svg>
+                </a>
+                <a href="#catalogue">
+                  <svg aria-hidden="true" width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" strokeWidth="1.4">
+                    <path d="M2.5 6h13l1 13.5h-15zM6 8V4.5a3 3 0 0 1 6 0V8" />
+                  </svg>
+                  Shop Online
+                </a>
+              </div>
             </div>
-            <section className="arrival-architecture">
-              <p>The Architecture</p>
-              <h2>A study in <em>curves.</em></h2>
-              <p className="arrival-description">Four storeys of glass catch the shifting sky. A sweep of bronze marks the entrance.</p>
-            </section>
-            <section className="arrival-atrium">
-              <p>The Grand Atrium</p>
-              <h2>Step into something <br /><em>extraordinary.</em></h2>
-              <p className="arrival-description">A world of discovery, designed around you.</p>
-            </section>
-          </div>
-          <div className="arrival-actions">
-            <a href="#explore">
-              Enter the Mall
-              <svg aria-hidden="true" width="23" height="18" viewBox="0 0 23 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M1 9h20m-7-7 7 7-7 7" />
-              </svg>
-            </a>
-            <a href="#catalogue">
-              <svg aria-hidden="true" width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" strokeWidth="1.4">
-                <path d="M2.5 6h13l1 13.5h-15zM6 8V4.5a3 3 0 0 1 6 0V8" />
-              </svg>
-              Shop Online
-            </a>
+            <Collection active={inCollection} />
           </div>
         </main>
         <button type="button" className="arrival-discover" aria-label="Discover the architecture"

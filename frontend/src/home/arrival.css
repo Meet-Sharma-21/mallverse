@@ -1,8 +1,8 @@
 .arrival-story::after {
   content: "";
   display: block;
-  height: 270vh;
-  height: 270svh;
+  height: 405vh;
+  height: 405svh;
 }
 
 .arrival {
@@ -78,6 +78,15 @@
 
 .arrival[data-atrium] .arrival-view::after { opacity: 0.84; }
 
+.arrival[data-collection] .arrival-view::before {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 46% 52% at 72% 48%, rgb(205 178 140 / 16%), transparent 72%),
+    linear-gradient(180deg, rgb(16 17 18 / 86%), rgb(16 17 18 / 92%));
+}
+
+.arrival[data-collection] .arrival-view::after { opacity: 0.55; }
+
 .arrival a, .arrival button {
   display: inline-flex;
   align-items: center;
@@ -138,6 +147,36 @@
   padding: 6vh 0 3vh 1.6vw;
 }
 
+.arrival-stage-grid {
+  position: relative;
+  display: block;
+}
+
+.arrival-text-col {
+  position: relative;
+  z-index: 2;
+}
+
+.arrival[data-collection] .arrival-text-col {
+  max-width: min(36vw, 31rem);
+}
+
+.arrival[data-collection] .arrival-stage-grid > .collection-showcase {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(50vw, 44rem);
+}
+
+.arrival-stage-grid > .collection-showcase {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(50vw, 44rem);
+}
+
 .arrival-editorial { display: grid; position: relative; }
 
 .arrival-opening, .arrival-architecture {
@@ -146,30 +185,36 @@
 }
 
 /* Keep the first two chapters' line boxes and the shared actions in place. */
-.arrival-atrium { position: absolute; inset: auto 0 0; }
+.arrival-atrium, .arrival-collection { position: absolute; inset: auto 0 0; }
 
 .arrival[data-architecture] .arrival-opening,
 .arrival:not([data-architecture]) .arrival-architecture,
 .arrival[data-atrium] .arrival-architecture,
-.arrival:not([data-atrium]) .arrival-atrium {
+.arrival:not([data-atrium]) .arrival-atrium,
+.arrival[data-collection] .arrival-atrium,
+.arrival:not([data-collection]) .arrival-collection {
   opacity: 0;
   visibility: hidden;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .arrival-opening, .arrival-architecture, .arrival-atrium {
+  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection {
     transition: opacity 420ms ease 180ms, transform 560ms ease-out 180ms, visibility 0s 180ms;
   }
   .arrival[data-architecture] .arrival-opening,
   .arrival:not([data-architecture]) .arrival-architecture,
   .arrival[data-atrium] .arrival-architecture,
-  .arrival:not([data-atrium]) .arrival-atrium {
+  .arrival:not([data-atrium]) .arrival-atrium,
+  .arrival[data-collection] .arrival-atrium,
+  .arrival:not([data-collection]) .arrival-collection {
     transition: opacity 180ms ease, transform 240ms ease, visibility 0s 180ms;
   }
   .arrival[data-architecture] .arrival-opening,
-  .arrival[data-atrium] .arrival-architecture { transform: translateY(-1rem); }
+  .arrival[data-atrium] .arrival-architecture,
+  .arrival[data-collection] .arrival-atrium { transform: translateY(-1rem); }
   .arrival:not([data-architecture]) .arrival-architecture,
-  .arrival:not([data-atrium]) .arrival-atrium { transform: translateY(1rem); }
+  .arrival:not([data-atrium]) .arrival-atrium,
+  .arrival:not([data-collection]) .arrival-collection { transform: translateY(1rem); }
 }
 
 .arrival-copy p:first-child {
@@ -264,7 +309,17 @@
   .arrival-copy { margin: auto 0 0; padding: 22vh 0 4vh; }
   .arrival-copy h1 { font-size: min(11.6vw, 8vh); }
   .arrival-copy h2 { font-size: min(11vw, 7.5vh); }
-  .arrival-atrium h2 { font-size: min(10.2vw, 6.7vh); }
+  .arrival-atrium h2, .arrival-collection h2 { font-size: min(10.2vw, 6.7vh); }
+  .arrival[data-collection] .arrival-text-col { max-width: none; }
+  .arrival-stage-grid > .collection-showcase,
+  .arrival[data-collection] .arrival-stage-grid > .collection-showcase {
+    top: auto;
+    bottom: calc(100% + clamp(0.85rem, 2.5vh, 1.8rem));
+    left: 0;
+    right: 0;
+    width: 100%;
+    transform: none;
+  }
   .arrival-copy p:first-child { font-size: 0.64rem; gap: 0.8rem; margin-bottom: 1rem; }
   .arrival-description { max-width: 29em; font-size: clamp(0.875rem, 3.6vw, 1.1rem); margin-top: 0.7rem; }
   .arrival .arrival-discover {
@@ -290,7 +345,17 @@
   .arrival-copy { padding-block: 1rem; }
   .arrival-copy p:first-child { margin-bottom: 0.75rem; }
   .arrival-copy h1 { font-size: min(6.2vw, 14vh); }
-  .arrival-atrium h2 { font-size: min(5vw, 9vh); }
+  .arrival-atrium h2, .arrival-collection h2 { font-size: min(5vw, 9vh); }
+  .arrival[data-collection] .arrival-text-col { max-width: 44%; }
+  .arrival-stage-grid > .collection-showcase,
+  .arrival[data-collection] .arrival-stage-grid > .collection-showcase {
+    top: 50%;
+    bottom: auto;
+    left: auto;
+    right: 0;
+    width: 52%;
+    transform: translateY(-50%);
+  }
   .arrival-description { font-size: 0.85rem; margin-top: 0.5rem; line-height: 1.35; }
   .arrival .arrival-discover { bottom: 0.5rem; }
   .arrival-actions a, .arrival-actions a:first-child { min-height: 44px; padding: 0.7rem 1rem; font-size: 0.875rem; }
@@ -317,6 +382,7 @@
   }
   .arrival[data-atrium] canvas.arrival-ready { opacity: 0; }
   .arrival-view canvas, .arrival a, .arrival .arrival-discover, .arrival button,
-  .arrival-view::before, .arrival-view::after { transition: none; }
+  .arrival-view::before, .arrival-view::after,
+  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection { transition: none; }
   .arrival-discover svg { animation: none; }
 }

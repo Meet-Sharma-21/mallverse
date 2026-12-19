@@ -27,7 +27,12 @@ const experiences = [
 type Experience = typeof experiences[number][0]
 
 function currentView() {
+  if (location.hash.startsWith('#product/')) return 'product'
   return experiences.find(([id]) => location.hash === '#' + id)?.[0]
+}
+
+function currentProductId() {
+  return location.hash.startsWith('#product/') ? location.hash.slice('#product/'.length) : undefined
 }
 
 function subscribeToNavigation(update: () => void) {
@@ -42,13 +47,16 @@ type CatalogueEntry = Readonly<{
   defaultSkuMeta?: DefaultSkuCandidate
 }>
 
-function AppContent({ view }: { view: Experience }) {
+function AppContent({ view, initialProductId }: { view: Experience; initialProductId?: string }) {
   // The experience hashes are routes, so the browser has no anchor to scroll to.
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [])
   const { getProductView } = useCommerce()
-  const [product, setProduct] = useState<ProductDefinition>(featuredProduct)
+  const activeProduct = useMemo(
+    () => (initialProductId ? productCatalogue.find(item => item.id === initialProductId) : undefined) ?? featuredProduct,
+    [initialProductId],
+  )
   const [catalogueEntry, setCatalogueEntry] = useState<CatalogueEntry | null>(null)
   const [directoryStore, setDirectoryStore] = useState('')
   const catalogueTrigger = useRef<HTMLButtonElement | null>(null)
@@ -170,9 +178,9 @@ function AppContent({ view }: { view: Experience }) {
         <>
           <label className="product-picker">
             Choose a product
-            <select value={product.id} onChange={event => {
+            <select value={activeProduct.id} onChange={event => {
               const selection = collection.find(item => item.id === event.target.value)
-              if (selection) setProduct(selection)
+              if (selection) location.hash = `product/${selection.id}`
             }}>
               {collection.map(item => {
                 const commerce = getProductView(item.id, item.storeId)
@@ -182,7 +190,7 @@ function AppContent({ view }: { view: Experience }) {
               })}
             </select>
           </label>
-          <ProductViewer product={collection.find(item => item.id === product.id) ?? product} />
+          <ProductViewer product={collection.find(item => item.id === activeProduct.id) ?? activeProduct} />
         </>
       )}
       </main>
@@ -192,10 +200,11 @@ function AppContent({ view }: { view: Experience }) {
 
 export default function App() {
   const view = useSyncExternalStore(subscribeToNavigation, currentView)
+  const productId = useSyncExternalStore(subscribeToNavigation, currentProductId)
   if (!view) return <Arrival experiences={experiences} />
   return (
     <CommerceProvider knownDescriptors={productCatalogue}>
-      <AppContent view={view} />
+      <AppContent view={view} initialProductId={productId} />
     </CommerceProvider>
   )
 }

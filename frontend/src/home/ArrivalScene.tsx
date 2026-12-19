@@ -8,7 +8,7 @@ import { exteriorLayout } from '../world/exterior/layout'
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 type SceneProps = {
-  scroll: RefObject<{ progress: number; atrium: boolean }>
+  scroll: RefObject<{ progress: number; atrium: boolean; collection: boolean }>
   registerWake: (listener: (() => void) | null) => void
 }
 
@@ -140,7 +140,7 @@ function ArrivalSequence({ scroll, registerWake }: SceneProps) {
   useFrame(({ camera, size, gl, scene, invalidate }, delta) => {
     if (!(camera instanceof PerspectiveCamera) || !size.width || !size.height) return
     const room = atrium.current
-    const { progress, atrium: requested } = scroll.current
+    const { progress, atrium: requested, collection } = scroll.current
     const inside = !!room?.ready && !reducedMotion.matches && requested
     if (planted.current && scene.environment && scene.background) {
       // Hold the entrance pose during the dissolve, including fast reversals.
@@ -178,7 +178,7 @@ function ArrivalSequence({ scroll, registerWake }: SceneProps) {
       gl.render(scene, camera)
     }
     if (room?.ready && (room.mix > 0 || (inside && travel.current >= 1))) {
-      room.render(inside, travel.current, aspect, reducedMotion.matches ? 1 : Math.min(delta, 0.05), exterior)
+      room.render(inside, travel.current, aspect, reducedMotion.matches ? 1 : Math.min(delta, 0.05), exterior, collection)
     } else exterior()
   }, 1)
 
