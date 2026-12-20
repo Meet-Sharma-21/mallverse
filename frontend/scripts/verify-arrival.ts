@@ -59,6 +59,25 @@ test('the camera and lens have continuous first derivatives at every spline join
   }
 })
 
+test('approach and reveal velocity curves remain poised without reversal or wobble', () => {
+  const h = 1e-3
+  for (const aspect of aspects) {
+    const speed = (p: number) => -(sampleArrival(p + h, aspect, 1).z - sampleArrival(p - h, aspect, 1).z) / (2 * h)
+    // Strictly forward motion throughout 0..5, with a calmer poised pace across entranceZ than mid-approach/reveal.
+    for (let i = 1; i < 500; i++) {
+      assert.ok(speed(i / 100) > 0, `Backward Z drift at ${i / 100}`)
+    }
+    const midApproach = speed(1.5)
+    const doorway = speed(3)
+    const revealPeak = speed(4.1)
+    assert.ok(doorway < midApproach * 0.35 && doorway < revealPeak * 0.3, `Expected poised doorway pace: ${doorway}`)
+    assert.ok(speed(4.9) < revealPeak * 0.2, 'Expected silky deceleration into final atrium')
+    // Quintic easing removes acceleration jumps at the opening and arrival endpoints.
+    const accelStart = Math.abs(speed(0.01) - speed(0.002)) / 0.008
+    assert.ok(accelStart < 25, `Expected gentle start acceleration, got ${accelStart}`)
+  }
+})
+
 test('forward and reverse travel clear both glass leaves, vestibule, fixtures and fountain', () => {
   near(entranceZ, 45.12)
   near(laneX, 2.2)

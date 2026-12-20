@@ -17,7 +17,7 @@ export function chapterAt(progress: number) {
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 function ease(value: number, start: number, end: number) {
   const x = Math.max(0, Math.min(1, (value - start) / (end - start)))
-  return x * x * (3 - 2 * x)
+  return x * x * x * (x * (6 * x - 15) + 10)
 }
 
 // A native scroll jump can span the whole building. Bound camera travel even
@@ -25,23 +25,24 @@ function ease(value: number, start: number, end: number) {
 export function advanceTravel(current: number, target: number, delta: number) {
   const dt = Math.min(1 / 30, Math.max(0, delta))
   const step = 2 * dt
-  const change = (target - current) * (1 - Math.exp(-14 * dt))
+  const change = (target - current) * (1 - Math.exp(-11.5 * dt))
   const next = current + Math.max(-step, Math.min(step, change))
   return Math.abs(next - target) < 0.0001 ? target : next
 }
 
 // Progress, Z in metres, and signed metres per scroll unit. Shared Hermite
-// tangents slow the lens at the rail without a stop at each control point.
+// tangents maintain unimodal speed curves, a poised glide under the canopy,
+// and a sweeping deceleration into the Grand Atrium reveal.
 const approach = [
   [1, canopy.z[1] + 17.5, 0],
-  [1.65, 61, -22],
-  [2.12, 51.3, -14],
-  [2.72, 46.8, -6],
-  [3, entranceZ, -5.6],
-  [3.35, 43, -7],
-  [3.65, entrance.innerZ, -14],
-  [4.12, 29, -26],
-  [4.53, 19, -16],
+  [1.65, 60.8, -22.5],
+  [2.12, 51.8, -13.5],
+  [2.72, 46.8, -6.2],
+  [3, entranceZ, -5.9],
+  [3.35, 43, -7.1],
+  [3.65, entrance.innerZ, -13.5],
+  [4.12, 29, -27.5],
+  [4.53, 19, -17.5],
   [5, 15, 0],
 ] as const
 
@@ -83,10 +84,10 @@ export function sampleArrival(progress: number, aspect: number, intro: number) {
   const x = lerp(endX, laneX, align) + (7.7 - laneX) * reveal
   const y = lerp(1.8, 1.7, align) + 0.7 * reveal
   const z = depth(progress, wide)
-  const tilt = ease(progress, 3.95, 5)
+  const tilt = ease(progress, 3.88, 5)
   return {
     x, y, z,
-    yaw: Math.atan2(endX, endZ - canopy.z[1]) * (1 - align) + Math.atan2(x, z) * ease(progress, 3.35, 4.5),
+    yaw: Math.atan2(endX, endZ - canopy.z[1]) * (1 - align) + Math.atan2(x, z) * ease(progress, 3.45, 4.65),
     pitch: Math.atan2(9 - y, Math.hypot(x, z)) * tilt,
     fov: lerp(lerp(initialFov, wide ? 62 : 74, align), wide ? 78 : 103, tilt),
     anchor: lerp(endAnchor, 0.5, align) + (endAnchor - 0.5) * reveal,

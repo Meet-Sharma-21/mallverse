@@ -96,14 +96,12 @@ function createArrivalAtrium(
     const pending = textures.values()
     const upload = () => {
       try {
-        for (let i = 0; i < 3; i++) {
-          const next = pending.next()
-          if (next.done) {
-            frame = requestAnimationFrame(capture)
-            return
-          }
-          gl.initTexture(next.value)
+        const next = pending.next()
+        if (next.done) {
+          frame = requestAnimationFrame(capture)
+          return
         }
+        gl.initTexture(next.value)
         frame = requestAnimationFrame(upload)
       } catch { fail() }
     }
@@ -128,6 +126,8 @@ function createArrivalAtrium(
   async function capture() {
     try {
       await compileLinear(probeScene)
+      if (disposed) return
+      await new Promise<void>(resolve => { frame = requestAnimationFrame(() => resolve()) })
       if (disposed) return
       env.capture()
       const probes = createPortalProbeBlend()

@@ -35,6 +35,7 @@
 
 .arrival-view {
   z-index: -1;
+  overflow: hidden;
   /* Stills from the opening camera, cropped around the same entrance axis. */
   --opening: url('./arrival-wide.webp') 48% 72.5% / cover no-repeat;
   --interior: url('./arrival-atrium.webp') 69% 57% / cover no-repeat;
@@ -43,14 +44,24 @@
 
 .arrival-view canvas {
   opacity: 0;
-  transition: opacity 360ms ease;
+  transform-origin: 48% 36%;
+  transition: opacity 360ms ease, transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .arrival-view canvas.arrival-ready { opacity: 1; }
 
+@media (prefers-reduced-motion: no-preference) and (aspect-ratio > 1/1) {
+  .arrival[data-collection] .arrival-view canvas.arrival-ready {
+    transform: translate3d(calc(-1.5% * var(--collection-depth, 0)), 0, 0) scale(calc(1 + 0.032 * var(--collection-depth, 0)));
+  }
+}
+
 /* A still from the same atrium is available even if the renderer is lost. */
 .arrival[data-atrium] .arrival-view:not(:has(.arrival-ready:not(.atrium-unavailable))) {
   background: var(--interior), var(--obsidian) var(--opening);
+}
+.arrival[data-atrium] .arrival-view:has(.arrival-ready:not(.atrium-unavailable)) {
+  background: var(--obsidian);
 }
 .arrival[data-atrium] canvas.atrium-unavailable { opacity: 0; }
 
@@ -63,14 +74,14 @@
     radial-gradient(ellipse 52% 54% at 16% 52%, #0b1013ba, transparent 77%),
     linear-gradient(#12152257, transparent 16%);
   opacity: 0;
-  transition: opacity 650ms ease;
+  transition: opacity 680ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .arrival[data-architecture] .arrival-view::before { opacity: 1; }
 
 .arrival-view::after {
   content: "";
-  transition: opacity 700ms ease;
+  transition: opacity 720ms cubic-bezier(0.22, 1, 0.36, 1);
   background:
     linear-gradient(#0a0e17ad, transparent 25%, transparent 67%, #0d0e10a1),
     linear-gradient(90deg, #080b0ef2, #0b0f12b8 32%, #0b0f1255 48%, transparent 69%),
@@ -84,14 +95,17 @@
 .arrival[data-chapter="passage"] .arrival-header { text-shadow: 0 1px 6px #101112; }
 .arrival[data-chapter="passage"] .arrival-actions a:last-child:not(:hover) { background: #101112aa; }
 
+/* Keep the skylight, chandelier and fountain softly legible behind the studio
+   plates rather than closing the atrium behind an opaque charcoal curtain. */
 .arrival[data-collection] .arrival-view::before {
   opacity: 1;
   background:
-    radial-gradient(ellipse 46% 52% at 72% 48%, rgb(205 178 140 / 16%), transparent 72%),
-    linear-gradient(180deg, rgb(16 17 18 / 86%), rgb(16 17 18 / 92%));
+    radial-gradient(ellipse 46% 58% at 73% 48%, rgb(205 178 140 / 15%), transparent 74%),
+    linear-gradient(90deg, rgb(12 13 15 / 88%) 0%, rgb(14 15 17 / 66%) 28%, rgb(14 15 17 / 32%) 46%, rgb(14 15 17 / 62%) 64%, rgb(14 15 17 / 80%) 100%),
+    linear-gradient(180deg, rgb(12 13 15 / 54%) 0%, rgb(12 13 15 / 18%) 28%, rgb(12 13 15 / 42%) 72%, rgb(12 13 15 / 78%) 100%);
 }
 
-.arrival[data-collection] .arrival-view::after { opacity: 0.55; }
+.arrival[data-collection] .arrival-view::after { opacity: 0.42; }
 
 .arrival a, .arrival button {
   display: inline-flex;
@@ -167,14 +181,6 @@
   max-width: min(36vw, 31rem);
 }
 
-.arrival[data-collection] .arrival-stage-grid > .collection-showcase {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: min(50vw, 44rem);
-}
-
 .arrival-stage-grid > .collection-showcase {
   position: absolute;
   right: 0;
@@ -206,7 +212,30 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection {
-    transition: opacity 420ms ease 180ms, transform 560ms ease-out 180ms, visibility 0s 180ms;
+    transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms, transform 620ms cubic-bezier(0.22, 1, 0.36, 1) 140ms, visibility 0s 140ms;
+  }
+  .arrival-opening > p:first-child,
+  .arrival-architecture > p:first-child,
+  .arrival-atrium > p:first-child,
+  .arrival-collection > p:first-child {
+    opacity: 1;
+    transform: translateX(0);
+    transition: opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) 180ms, transform 560ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+  }
+  .arrival-copy p:first-child::before {
+    transform-origin: left center;
+    transform: scaleX(1);
+    transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1) 160ms;
+  }
+  .arrival-copy h1, .arrival-copy h2 {
+    clip-path: inset(-4% -6% -12% -6%);
+    transform: translateY(0);
+    transition: clip-path 680ms cubic-bezier(0.22, 1, 0.36, 1) 210ms, transform 680ms cubic-bezier(0.22, 1, 0.36, 1) 210ms, opacity 480ms ease 210ms;
+  }
+  .arrival-description {
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) 300ms, transform 600ms cubic-bezier(0.22, 1, 0.36, 1) 300ms;
   }
   .arrival[data-architecture] .arrival-opening,
   .arrival:not([data-architecture]) .arrival-architecture,
@@ -215,18 +244,71 @@
   .arrival:not([data-atrium]) .arrival-atrium,
   .arrival[data-collection] .arrival-atrium,
   .arrival:not([data-collection]) .arrival-collection {
-    transition: opacity 180ms ease, transform 240ms ease, visibility 0s 180ms;
+    transition: opacity 200ms ease, transform 260ms ease, visibility 0s 200ms;
   }
   .arrival[data-architecture] .arrival-opening,
   .arrival[data-chapter="passage"] .arrival-architecture,
   .arrival[data-atrium] .arrival-architecture,
-  .arrival[data-collection] .arrival-atrium { transform: translateY(-1rem); }
+  .arrival[data-collection] .arrival-atrium { transform: translateY(-0.85rem); }
   .arrival:not([data-architecture]) .arrival-architecture,
   .arrival:not([data-atrium]) .arrival-atrium,
-  .arrival:not([data-collection]) .arrival-collection { transform: translateY(1rem); }
+  .arrival:not([data-collection]) .arrival-collection { transform: translateY(0.85rem); }
+
+  :is(
+    .arrival[data-architecture] .arrival-opening,
+    .arrival:not([data-architecture]) .arrival-architecture,
+    .arrival[data-chapter="passage"] .arrival-architecture,
+    .arrival[data-atrium] .arrival-architecture,
+    .arrival:not([data-atrium]) .arrival-atrium,
+    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-collection]) .arrival-collection
+  ) > p:first-child {
+    opacity: 0;
+    transform: translateX(-0.65rem);
+    transition: opacity 160ms ease, transform 200ms ease;
+  }
+  :is(
+    .arrival[data-architecture] .arrival-opening,
+    .arrival:not([data-architecture]) .arrival-architecture,
+    .arrival[data-chapter="passage"] .arrival-architecture,
+    .arrival[data-atrium] .arrival-architecture,
+    .arrival:not([data-atrium]) .arrival-atrium,
+    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-collection]) .arrival-collection
+  ) > p:first-child::before {
+    transform: scaleX(0);
+    transition: transform 180ms ease;
+  }
+  :is(
+    .arrival[data-architecture] .arrival-opening,
+    .arrival:not([data-architecture]) .arrival-architecture,
+    .arrival[data-chapter="passage"] .arrival-architecture,
+    .arrival[data-atrium] .arrival-architecture,
+    .arrival:not([data-atrium]) .arrival-atrium,
+    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-collection]) .arrival-collection
+  ) :is(h1, h2) {
+    opacity: 0;
+    clip-path: inset(0 -6% 24% -6%);
+    transform: translateY(1.1rem);
+    transition: opacity 180ms ease, clip-path 200ms ease, transform 240ms ease;
+  }
+  :is(
+    .arrival[data-architecture] .arrival-opening,
+    .arrival:not([data-architecture]) .arrival-architecture,
+    .arrival[data-chapter="passage"] .arrival-architecture,
+    .arrival[data-atrium] .arrival-architecture,
+    .arrival:not([data-atrium]) .arrival-atrium,
+    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-collection]) .arrival-collection
+  ) .arrival-description {
+    opacity: 0;
+    transform: translateY(0.75rem);
+    transition: opacity 160ms ease, transform 200ms ease;
+  }
 
   @media (aspect-ratio > 1/1) {
-    .arrival-actions { transition: transform 580ms ease; }
+    .arrival-actions { transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1); }
     .arrival[data-chapter="passage"] .arrival-actions { transform: translateY(clamp(0px, 35vh - 112px, 18vh)); }
   }
 }
@@ -342,6 +424,11 @@
     bottom: max(0.85vh, env(safe-area-inset-bottom));
   }
   .arrival-view::before { background: linear-gradient(#12152257, transparent 18%, transparent 45%, #10111273 72%); }
+  .arrival[data-collection] .arrival-view::before {
+    background:
+      radial-gradient(ellipse 68% 42% at 50% 34%, rgb(205 178 140 / 12%), transparent 74%),
+      linear-gradient(180deg, rgb(12 13 15 / 60%) 0%, rgb(14 15 17 / 42%) 24%, rgb(14 15 17 / 78%) 68%, rgb(12 13 15 / 92%) 100%);
+  }
 }
 
 @media (max-width: 950px), (max-height: 520px) {
@@ -396,8 +483,11 @@
     background: var(--interior), var(--obsidian) var(--opening);
   }
   .arrival[data-atrium] canvas.arrival-ready { opacity: 0; }
+  .arrival-view canvas { transform: none; }
   .arrival-view canvas, .arrival a, .arrival .arrival-discover, .arrival button,
   .arrival-view::before, .arrival-view::after,
-  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection { transition: none; }
+  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection,
+  .arrival-copy p:first-child, .arrival-copy p:first-child::before,
+  .arrival-copy h1, .arrival-copy h2, .arrival-description { transition: none; }
   .arrival-discover svg { animation: none; }
 }
