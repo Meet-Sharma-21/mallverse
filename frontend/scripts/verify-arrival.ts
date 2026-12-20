@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { advanceTravel, chapterAt, entranceZ, laneX, sampleArrival } from '../src/home/arrivalPath.ts'
+import {
+  advanceTravel, chapterAt, collectionEnd, collectionExit, entranceZ, invitationStart, laneX, sampleArrival, storyLength,
+} from '../src/home/arrivalPath.ts'
 
 const aspects = [1440 / 900, 768 / 1024, 390 / 844, 844 / 390]
 const channels = ['x', 'y', 'z', 'yaw', 'pitch', 'fov', 'anchor', 'shift', 'doors'] as const
@@ -46,7 +48,7 @@ test('preserves the introduction, architecture lens and final atrium composition
 test('the camera and lens have continuous first derivatives at every spline join', () => {
   const h = 1e-6
   for (const aspect of aspects) {
-    for (const p of [1, 1.65, 2.12, 2.72, 3, 3.35, 3.65, 3.95, 4.12, 4.5, 4.53, 5]) {
+    for (const p of [1, 1.65, 2.12, 2.72, 3, 3.35, 3.45, 3.65, 3.8, 3.92, 4, 4.12, 4.53, 4.65, 4.87, 4.96, 5, 5.12, collectionEnd, invitationStart, storyLength]) {
       const before = sampleArrival(p - h, aspect, 1)
       const here = sampleArrival(p, aspect, 1)
       const after = sampleArrival(p + h, aspect, 1)
@@ -72,6 +74,11 @@ test('approach and reveal velocity curves remain poised without reversal or wobb
     const revealPeak = speed(4.1)
     assert.ok(doorway < midApproach * 0.35 && doorway < revealPeak * 0.3, `Expected poised doorway pace: ${doorway}`)
     assert.ok(speed(4.9) < revealPeak * 0.2, 'Expected silky deceleration into final atrium')
+    assert.ok(speed(1) > 1 && speed(5) > 1, 'The camera should glide through both chapter joins')
+    const gallery = sampleArrival(6, aspect, 1)
+    assert.ok(gallery.x > 7.7 && gallery.z < 15)
+    near(gallery.yaw, Math.atan2(gallery.x, gallery.z))
+    near(gallery.anchor, aspect > 1 ? 0.39 : 0.5)
     // Quintic easing removes acceleration jumps at the opening and arrival endpoints.
     const accelStart = Math.abs(speed(0.01) - speed(0.002)) / 0.008
     assert.ok(accelStart < 25, `Expected gentle start acceleration, got ${accelStart}`)
@@ -82,7 +89,7 @@ test('forward and reverse travel clear both glass leaves, vestibule, fixtures an
   near(entranceZ, 45.12)
   near(laneX, 2.2)
   for (const aspect of aspects) {
-    const steps = 10_000
+    const steps = storyLength * 2000
     const forward = Array.from({ length: steps + 1 }, (_, i) => sampleArrival(i / 2000, aspect, 1))
     near(forward[6000].z, entranceZ)
     let opening = false
@@ -142,5 +149,32 @@ test('editorial chapters follow the rendered journey, including a rapid reversal
     }
     if (target !== 6) near(travel, target)
     near(advanceTravel(travel, travel, 1 / 60), travel)
+  }
+})
+
+test('the Invitation releases product information before framing the fountain from above', () => {
+  assert.equal(collectionEnd, 6)
+  assert.equal(storyLength, 7)
+  assert.equal(collectionExit(collectionEnd), 0)
+  assert.equal(chapterAt(invitationStart - 0.001), 'collection')
+  assert.equal(collectionExit(invitationStart), 1)
+  assert.equal(chapterAt(invitationStart), 'invitation')
+  for (const aspect of aspects) {
+    const start = sampleArrival(collectionEnd, aspect, 1)
+    near(start.x, 9.3)
+    near(start.y, 2.55)
+    near(start.z, 13.45)
+    let previous = start
+    for (let i = 1; i <= 100; i++) {
+      const p = collectionEnd + i / 100
+      const pose = sampleArrival(p, aspect, 1)
+      assert.ok(collectionExit(p) >= collectionExit(p - 0.01))
+      assert.ok(pose.y >= previous.y && pose.yaw >= previous.yaw)
+      assert.ok(Math.hypot(pose.x, pose.z) > 15)
+      near(pose.yaw, Math.atan2(pose.x, pose.z))
+      previous = pose
+    }
+    assert.deepEqual(previous, sampleArrival(storyLength + 0.1, aspect, 1))
+    near(previous.anchor, aspect > 1 ? 0.7 : 0.5)
   }
 })

@@ -1,9 +1,9 @@
 .arrival-story::after {
   content: "";
   display: block;
-  /* Six 135svh beats, including the slower passage through the two thresholds. */
-  height: 810vh;
-  height: 810svh;
+  /* Keep the length of each existing camera beat when extending the story. */
+  height: calc(135vh * var(--story-length));
+  height: calc(135svh * var(--story-length));
 }
 
 .arrival {
@@ -44,24 +44,19 @@
 
 .arrival-view canvas {
   opacity: 0;
-  transform-origin: 48% 36%;
-  transition: opacity 360ms ease, transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 360ms ease;
 }
 
 .arrival-view canvas.arrival-ready { opacity: 1; }
-
-@media (prefers-reduced-motion: no-preference) and (aspect-ratio > 1/1) {
-  .arrival[data-collection] .arrival-view canvas.arrival-ready {
-    transform: translate3d(calc(-1.5% * var(--collection-depth, 0)), 0, 0) scale(calc(1 + 0.032 * var(--collection-depth, 0)));
-  }
-}
 
 /* A still from the same atrium is available even if the renderer is lost. */
 .arrival[data-atrium] .arrival-view:not(:has(.arrival-ready:not(.atrium-unavailable))) {
   background: var(--interior), var(--obsidian) var(--opening);
 }
-.arrival[data-atrium] .arrival-view:has(.arrival-ready:not(.atrium-unavailable)) {
-  background: var(--obsidian);
+@media (prefers-reduced-motion: no-preference) {
+  .arrival[data-atrium] .arrival-view:has(.arrival-ready:not(.atrium-unavailable)) {
+    background: var(--obsidian);
+  }
 }
 .arrival[data-atrium] canvas.atrium-unavailable { opacity: 0; }
 
@@ -93,19 +88,25 @@
 .arrival[data-chapter="passage"] .arrival-view::before { opacity: 0; }
 .arrival[data-chapter="passage"] .arrival-view::after { opacity: 0.45; }
 .arrival[data-chapter="passage"] .arrival-header { text-shadow: 0 1px 6px #101112; }
-.arrival[data-chapter="passage"] .arrival-actions a:last-child:not(:hover) { background: #101112aa; }
+.arrival[data-chapter="passage"] .arrival-actions { text-shadow: 0 1px 5px #101112; }
 
-/* Keep the skylight, chandelier and fountain softly legible behind the studio
-   plates rather than closing the atrium behind an opaque charcoal curtain. */
-.arrival[data-collection] .arrival-view::before {
-  opacity: 1;
+/* Fade in a separate wash behind the labels. The atrium's original
+   gradients stay in place, with an open strip along the fountain axis. */
+.arrival::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
   background:
-    radial-gradient(ellipse 46% 58% at 73% 48%, rgb(205 178 140 / 15%), transparent 74%),
-    linear-gradient(90deg, rgb(12 13 15 / 88%) 0%, rgb(14 15 17 / 66%) 28%, rgb(14 15 17 / 32%) 46%, rgb(14 15 17 / 62%) 64%, rgb(14 15 17 / 80%) 100%),
-    linear-gradient(180deg, rgb(12 13 15 / 54%) 0%, rgb(12 13 15 / 18%) 28%, rgb(12 13 15 / 42%) 72%, rgb(12 13 15 / 78%) 100%);
+    radial-gradient(ellipse 46% 58% at 73% 48%, rgb(205 178 140 / 9%), transparent 74%),
+    linear-gradient(90deg, rgb(12 13 15 / 45%), transparent 37%, transparent 40%, rgb(14 15 17 / 70%) 54%, rgb(14 15 17 / 80%)),
+    linear-gradient(180deg, rgb(12 13 15 / 20%), transparent 27%, transparent 64%, rgb(12 13 15 / 48%));
 }
 
-.arrival[data-collection] .arrival-view::after { opacity: 0.42; }
+.arrival[data-collection]::after { opacity: 1; }
+.arrival[data-collection] .arrival-view::after { opacity: 0.65; }
 
 .arrival a, .arrival button {
   display: inline-flex;
@@ -135,8 +136,6 @@
 }
 
 .arrival-header { justify-content: space-between; }
-.arrival-header nav { gap: clamp(1.5rem, 3vw, 4rem); }
-.arrival-header nav > a { min-width: 44px; }
 .arrival-header :is(button, a):hover { color: var(--champagne); }
 
 .arrival-brand {
@@ -177,9 +176,10 @@
   z-index: 2;
 }
 
-.arrival[data-collection] .arrival-text-col {
-  max-width: min(36vw, 31rem);
-}
+/* Keep the hidden opening grid and the shopping actions at a stable height. */
+.arrival[data-collection] .arrival-text-col { pointer-events: none; }
+.arrival-actions a, .arrival-collection { pointer-events: auto; }
+.arrival-collection { max-width: min(36vw, 31rem); }
 
 .arrival-stage-grid > .collection-showcase {
   position: absolute;
@@ -197,27 +197,29 @@
 }
 
 /* Keep the first two chapters' line boxes and the shared actions in place. */
-.arrival-atrium, .arrival-collection { position: absolute; inset: auto 0 0; }
+.arrival-atrium, .arrival-collection, .arrival-invitation { position: absolute; inset: auto 0 0; }
 
 .arrival[data-architecture] .arrival-opening,
 .arrival:not([data-architecture]) .arrival-architecture,
 .arrival[data-chapter="passage"] .arrival-architecture,
 .arrival[data-atrium] .arrival-architecture,
-.arrival:not([data-atrium]) .arrival-atrium,
-.arrival[data-collection] .arrival-atrium,
+.arrival:not([data-chapter="atrium"]) .arrival-atrium,
+.arrival:not([data-chapter="invitation"]) .arrival-invitation,
 .arrival:not([data-collection]) .arrival-collection {
   opacity: 0;
   visibility: hidden;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection {
+  .arrival::after { transition: opacity 680ms cubic-bezier(0.33, 0, 0.2, 1); }
+  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection, .arrival-invitation {
     transition: opacity 420ms cubic-bezier(0.22, 1, 0.36, 1) 140ms, transform 620ms cubic-bezier(0.22, 1, 0.36, 1) 140ms, visibility 0s 140ms;
   }
   .arrival-opening > p:first-child,
   .arrival-architecture > p:first-child,
   .arrival-atrium > p:first-child,
-  .arrival-collection > p:first-child {
+  .arrival-collection > p:first-child,
+  .arrival-invitation > p:first-child {
     opacity: 1;
     transform: translateX(0);
     transition: opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) 180ms, transform 560ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
@@ -241,26 +243,49 @@
   .arrival:not([data-architecture]) .arrival-architecture,
   .arrival[data-chapter="passage"] .arrival-architecture,
   .arrival[data-atrium] .arrival-architecture,
-  .arrival:not([data-atrium]) .arrival-atrium,
-  .arrival[data-collection] .arrival-atrium,
+  .arrival:not([data-chapter="atrium"]) .arrival-atrium,
+  .arrival:not([data-chapter="invitation"]) .arrival-invitation,
   .arrival:not([data-collection]) .arrival-collection {
     transition: opacity 200ms ease, transform 260ms ease, visibility 0s 200ms;
   }
   .arrival[data-architecture] .arrival-opening,
   .arrival[data-chapter="passage"] .arrival-architecture,
   .arrival[data-atrium] .arrival-architecture,
-  .arrival[data-collection] .arrival-atrium { transform: translateY(-0.85rem); }
+  .arrival:is([data-collection], [data-chapter="invitation"]) .arrival-atrium { transform: translateY(-0.85rem); }
   .arrival:not([data-architecture]) .arrival-architecture,
   .arrival:not([data-atrium]) .arrival-atrium,
-  .arrival:not([data-collection]) .arrival-collection { transform: translateY(0.85rem); }
+  .arrival:not([data-collection]) .arrival-collection,
+  .arrival:not([data-chapter="invitation"]) .arrival-invitation { transform: translateY(0.85rem); }
+
+  /* Follow the lens during the handoff, including pauses and reversals. */
+  .arrival[data-receding]::after,
+  .arrival[data-receding] .arrival-collection {
+    transition: none;
+    opacity: calc(1 - var(--collection-exit));
+  }
+  .arrival[data-receding] .arrival-collection {
+    transform: translateY(calc(-1.6rem * var(--collection-exit)));
+  }
+  .arrival-invitation h2 em {
+    display: inline-block;
+    transition: opacity 560ms ease 320ms, transform 740ms cubic-bezier(0.22, 1, 0.36, 1) 300ms;
+  }
+  .arrival:not([data-chapter="invitation"]) .arrival-invitation h2 em {
+    opacity: 0;
+    transform: translateY(0.16em);
+    transition: none;
+  }
+  .arrival[data-chapter="invitation"] .arrival-invitation .arrival-description {
+    transition-delay: 440ms;
+  }
 
   :is(
     .arrival[data-architecture] .arrival-opening,
     .arrival:not([data-architecture]) .arrival-architecture,
     .arrival[data-chapter="passage"] .arrival-architecture,
     .arrival[data-atrium] .arrival-architecture,
-    .arrival:not([data-atrium]) .arrival-atrium,
-    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-chapter="atrium"]) .arrival-atrium,
+    .arrival:not([data-chapter="invitation"]) .arrival-invitation,
     .arrival:not([data-collection]) .arrival-collection
   ) > p:first-child {
     opacity: 0;
@@ -272,8 +297,8 @@
     .arrival:not([data-architecture]) .arrival-architecture,
     .arrival[data-chapter="passage"] .arrival-architecture,
     .arrival[data-atrium] .arrival-architecture,
-    .arrival:not([data-atrium]) .arrival-atrium,
-    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-chapter="atrium"]) .arrival-atrium,
+    .arrival:not([data-chapter="invitation"]) .arrival-invitation,
     .arrival:not([data-collection]) .arrival-collection
   ) > p:first-child::before {
     transform: scaleX(0);
@@ -284,8 +309,8 @@
     .arrival:not([data-architecture]) .arrival-architecture,
     .arrival[data-chapter="passage"] .arrival-architecture,
     .arrival[data-atrium] .arrival-architecture,
-    .arrival:not([data-atrium]) .arrival-atrium,
-    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-chapter="atrium"]) .arrival-atrium,
+    .arrival:not([data-chapter="invitation"]) .arrival-invitation,
     .arrival:not([data-collection]) .arrival-collection
   ) :is(h1, h2) {
     opacity: 0;
@@ -298,8 +323,8 @@
     .arrival:not([data-architecture]) .arrival-architecture,
     .arrival[data-chapter="passage"] .arrival-architecture,
     .arrival[data-atrium] .arrival-architecture,
-    .arrival:not([data-atrium]) .arrival-atrium,
-    .arrival[data-collection] .arrival-atrium,
+    .arrival:not([data-chapter="atrium"]) .arrival-atrium,
+    .arrival:not([data-chapter="invitation"]) .arrival-invitation,
     .arrival:not([data-collection]) .arrival-collection
   ) .arrival-description {
     opacity: 0;
@@ -334,6 +359,7 @@
 }
 
 .arrival-copy h2 { font-size: clamp(2.1rem, 5.45vw, 8rem); }
+.arrival-invitation h2 { font-size: clamp(2.2rem, 6vw, 8.6rem); }
 
 .arrival-description {
   max-width: min(39vw, 29em);
@@ -347,30 +373,41 @@
 .arrival-copy em { color: #e5cda9; letter-spacing: -0.05em; }
 
 .arrival-actions {
-  gap: 1rem;
+  gap: clamp(1.4rem, 2.4vw, 2.5rem);
   margin-top: clamp(2rem, 5.6vh, 4rem);
 }
 
 .arrival-actions a {
   min-height: 3.6rem;
-  padding: 0.9rem 1.8rem;
-  border: 1px solid rgb(245 241 234 / 62%);
-  border-radius: 3px;
-  background-color: rgb(16 17 18 / 22%);
 }
 
 .arrival-actions a:first-child {
+  padding: 0.9rem 1.8rem;
+  border: 1px solid var(--champagne);
+  border-radius: 3px;
   gap: 1.6rem;
-  border-color: var(--champagne);
+  text-shadow: none;
   color: var(--obsidian);
   background-color: var(--champagne);
 }
 
-.arrival-actions a:hover {
+.arrival-actions a:first-child:hover {
   background-color: var(--ivory);
   border-color: var(--ivory);
   color: var(--obsidian);
 }
+
+.arrival-actions a:last-child {
+  gap: 0.6rem;
+  padding-inline: 0.25rem;
+  text-shadow: 0 1px 5px #101112;
+}
+.arrival-actions a:last-child span {
+  text-decoration: underline rgb(245 241 234 / 60%);
+  text-underline-offset: 0.4em;
+}
+.arrival-actions a:last-child svg { color: var(--champagne); }
+.arrival-actions a:last-child:hover { color: var(--champagne); }
 
 .arrival .arrival-discover {
   position: absolute;
@@ -405,8 +442,8 @@
   .arrival-copy { margin: auto 0 0; padding: 22vh 0 4vh; }
   .arrival-copy h1 { font-size: min(11.6vw, 8vh); }
   .arrival-copy h2 { font-size: min(11vw, 7.5vh); }
-  .arrival-atrium h2, .arrival-collection h2 { font-size: min(10.2vw, 6.7vh); }
-  .arrival[data-collection] .arrival-text-col { max-width: none; }
+  .arrival-atrium h2, .arrival-collection h2, .arrival-invitation h2 { font-size: min(10.2vw, 6.7vh); }
+  .arrival-collection { max-width: none; }
   .arrival-stage-grid > .collection-showcase,
   .arrival[data-collection] .arrival-stage-grid > .collection-showcase {
     top: auto;
@@ -424,7 +461,7 @@
     bottom: max(0.85vh, env(safe-area-inset-bottom));
   }
   .arrival-view::before { background: linear-gradient(#12152257, transparent 18%, transparent 45%, #10111273 72%); }
-  .arrival[data-collection] .arrival-view::before {
+  .arrival::after {
     background:
       radial-gradient(ellipse 68% 42% at 50% 34%, rgb(205 178 140 / 12%), transparent 74%),
       linear-gradient(180deg, rgb(12 13 15 / 60%) 0%, rgb(14 15 17 / 42%) 24%, rgb(14 15 17 / 78%) 68%, rgb(12 13 15 / 92%) 100%);
@@ -446,8 +483,8 @@
   .arrival-copy { padding-block: 1rem; }
   .arrival-copy p:first-child { margin-bottom: 0.75rem; }
   .arrival-copy h1 { font-size: min(6.2vw, 14vh); }
-  .arrival-atrium h2, .arrival-collection h2 { font-size: min(5vw, 9vh); }
-  .arrival[data-collection] .arrival-text-col { max-width: 44%; }
+  .arrival-atrium h2, .arrival-collection h2, .arrival-invitation h2 { font-size: min(5vw, 9vh); }
+  .arrival-collection { max-width: 44%; }
   .arrival-stage-grid > .collection-showcase,
   .arrival[data-collection] .arrival-stage-grid > .collection-showcase {
     top: 50%;
@@ -465,7 +502,6 @@
 @media (max-width: 540px) {
   .arrival-brand { font-size: 1.5rem; gap: 0.45rem; }
   .arrival-brand svg { width: 32px; }
-  .arrival-header nav { gap: 1rem; }
   .arrival-header :is(button, a) { font-size: 0.9rem; gap: 0.5rem; }
   .arrival-header button svg { width: 20px; }
   .arrival-actions a { flex: 1; }
@@ -473,12 +509,11 @@
 }
 
 @media (max-width: 365px) {
-  .arrival-header nav { gap: 0.5rem; }
   .arrival-actions svg { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arrival-story::after { height: 405vh; height: 405svh; }
+  .arrival-story::after { height: calc(67.5vh * var(--story-length)); height: calc(67.5svh * var(--story-length)); }
   .arrival[data-atrium] .arrival-view {
     background: var(--interior), var(--obsidian) var(--opening);
   }
@@ -486,7 +521,7 @@
   .arrival-view canvas { transform: none; }
   .arrival-view canvas, .arrival a, .arrival .arrival-discover, .arrival button,
   .arrival-view::before, .arrival-view::after,
-  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection,
+  .arrival-opening, .arrival-architecture, .arrival-atrium, .arrival-collection, .arrival-invitation,
   .arrival-copy p:first-child, .arrival-copy p:first-child::before,
   .arrival-copy h1, .arrival-copy h2, .arrival-description { transition: none; }
   .arrival-discover svg { animation: none; }

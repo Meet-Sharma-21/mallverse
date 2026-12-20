@@ -1,6 +1,6 @@
-import { Component, lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import Collection from './Collection'
-import { chapterAt, storyLength } from './arrivalPath'
+import { chapterAt, collectionEnd, collectionExit, storyLength } from './arrivalPath'
 import './arrival.css'
 
 const ArrivalScene = lazy(() => import('./ArrivalScene'))
@@ -20,21 +20,40 @@ export default function Arrival({ experiences }: {
   const scroll = useRef(0)
   const [inCollection, setInCollection] = useState(false)
   const chapterLength = useRef(1)
+  const lastDepth = useRef(0)
+  const lastExit = useRef(0)
   const wake = useRef<(() => void) | null>(null)
   // WebGL reports the position it actually drew. A fast wheel flick or a
   // pending interior load must never get the editorial ahead of the lens.
   const present = useCallback((progress: number, still = false) => {
     const frame = stage.current
     if (!frame) return
+    const depth = still ? 0 : Math.max(0, Math.min(1, progress - (collectionEnd - 1)))
+    if (lastDepth.current !== depth) {
+      lastDepth.current = depth
+      frame.style.setProperty('--collection-depth', depth.toFixed(4))
+    }
+    const exit = still ? 0 : collectionExit(progress)
+    const leaving = exit >= 0.6
+    const accessChanged = leaving !== (lastExit.current >= 0.6)
+    if (lastExit.current !== exit) {
+      lastExit.current = exit
+      frame.toggleAttribute('data-receding', exit > 0)
+      frame.style.setProperty('--collection-exit', exit.toFixed(4))
+    }
     const shot = chapterAt(progress)
     // There is no passage footage between the two static fallback images.
     const chapter = still && shot === 'passage' ? (progress < 3 ? 'architecture' : 'atrium') : shot
-    if (frame.dataset.chapter === chapter) return
+    if (frame.dataset.chapter === chapter && !accessChanged) return
+    const active = chapter === 'collection' && !leaving
+    if (!active && frame.querySelector('.collection-showcase')?.contains(document.activeElement)) {
+      frame.querySelector<HTMLAnchorElement>('.arrival-actions a')?.focus({ preventScroll: true })
+    }
     frame.dataset.chapter = chapter
     frame.toggleAttribute('data-architecture', chapter !== 'arrival')
-    frame.toggleAttribute('data-atrium', chapter === 'atrium' || chapter === 'collection')
+    frame.toggleAttribute('data-atrium', chapter === 'atrium' || chapter === 'collection' || chapter === 'invitation')
     frame.toggleAttribute('data-collection', chapter === 'collection')
-    setInCollection(chapter === 'collection')
+    setInCollection(active)
   }, [])
   const registerWake = useCallback((listener: (() => void) | null) => {
     wake.current = listener
@@ -50,8 +69,6 @@ export default function Arrival({ experiences }: {
       const progress = Math.min(storyLength, Math.max(0, window.scrollY / chapterLength.current))
       scroll.current = progress
       frame.toggleAttribute('data-scrolled', progress > 0.08)
-      const depth = reducedMotion.matches ? 0 : Math.max(0, progress - (storyLength - 1))
-      frame.style.setProperty('--collection-depth', depth.toFixed(4))
       if (wake.current && !reducedMotion.matches) wake.current()
       else present(progress, true)
     }
@@ -73,7 +90,7 @@ export default function Arrival({ experiences }: {
   }, [present])
 
   return (
-    <div className="arrival-story" ref={story}>
+    <div className="arrival-story" ref={story} style={{ '--story-length': storyLength } as CSSProperties}>
       <div className="arrival" ref={stage}>
         <div className="arrival-view" aria-hidden="true">
           <SceneBoundary>
@@ -89,7 +106,6 @@ export default function Arrival({ experiences }: {
             MallVerse
           </div>
           <nav aria-label="Main">
-            <a href="#catalogue">Shop</a>
             <button type="button" popoverTarget="arrival-menu">
               Menu
               <svg aria-hidden="true" width="25" height="16" viewBox="0 0 25 16" stroke="currentColor" strokeWidth="1.5">
@@ -97,7 +113,8 @@ export default function Arrival({ experiences }: {
               </svg>
             </button>
             <div id="arrival-menu" popover="auto">
-              {experiences.map(([id, title]) => <a key={id} href={'#' + id}>{title}</a>)}
+              {experiences.filter(([id]) => id !== 'explore' && id !== 'catalogue')
+                .map(([id, title]) => <a key={id} href={'#' + id}>{title}</a>)}
             </div>
           </nav>
         </header>
@@ -124,6 +141,11 @@ export default function Arrival({ experiences }: {
                   <h2>Exceptional <br />by <em>design.</em></h2>
                   <p className="arrival-description">Discover the extraordinary in every detail.</p>
                 </section>
+                <section className="arrival-invitation">
+                  <p>05 — The Invitation</p>
+                  <h2>Beyond shopping.<br /><em>Beyond ordinary.</em></h2>
+                  <p className="arrival-description">A world of discovery awaits.</p>
+                </section>
               </div>
               <div className="arrival-actions">
                 <a href="#explore">
@@ -133,10 +155,10 @@ export default function Arrival({ experiences }: {
                   </svg>
                 </a>
                 <a href="#catalogue">
-                  <svg aria-hidden="true" width="18" height="21" viewBox="0 0 18 21" fill="none" stroke="currentColor" strokeWidth="1.4">
-                    <path d="M2.5 6h13l1 13.5h-15zM6 8V4.5a3 3 0 0 1 6 0V8" />
+                  <span>Shop Online</span>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4">
+                    <path d="M2 12 12 2M2 2h10v10" />
                   </svg>
-                  Shop Online
                 </a>
               </div>
             </div>

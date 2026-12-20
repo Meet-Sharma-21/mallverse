@@ -5,7 +5,7 @@ import {
   NeutralToneMapping, PerspectiveCamera, type Texture,
 } from 'three'
 import type { ArrivalAtrium } from './arrivalAtrium'
-import { advanceTravel, collectionStart, sampleArrival } from './arrivalPath'
+import { advanceTravel, collectionEnd, collectionStart, sampleArrival, storyLength } from './arrivalPath'
 import { buildExterior } from '../world/exterior/architecture'
 import { loadExteriorDaylight } from '../world/exterior/daylight'
 import { lightingTransition } from '../world/mall/portalLighting'
@@ -50,6 +50,7 @@ function ArrivalSequence({ scroll, registerWake, present }: SceneProps) {
   const hemi = useRef<HemisphereLight>(null)
   const get = useThree(state => state.get)
   const intro = useRef(0)
+  const guide = useRef(0)
   const travel = useRef(0)
   const planted = useRef(false)
   const glass = useRef<MeshPhysicalMaterial>(null)
@@ -82,9 +83,7 @@ function ArrivalSequence({ scroll, registerWake, present }: SceneProps) {
       }
       invalidate()
     }
-    registerWake(() => {
-      if (scroll.current < collectionStart || travel.current !== collectionStart) update()
-    })
+    registerWake(update)
     reducedMotion.addEventListener('change', update)
     update()
     return () => {
@@ -165,21 +164,25 @@ function ArrivalSequence({ scroll, registerWake, present }: SceneProps) {
     if (!exterior || !light || !sun.current || !(camera instanceof PerspectiveCamera) || !size.width || !size.height) return
     const room = atrium.current
     const fallback = reducedMotion.matches || gl.domElement.classList.contains('atrium-unavailable')
-    const requested = Math.min(scroll.current, collectionStart)
+    const requested = scroll.current
     const dt = Math.min(delta, 0.05)
     if (planted.current && scene.environment && sky.current) {
       // A restored page can start at any depth. Hold its poster until the
       // requested geometry is ready. During normal travel wait on the plaza.
-      const target = fallback ? 0 : Math.min(requested, room?.ready ? collectionStart : 1)
+      const target = fallback ? 0 : Math.min(requested, room?.ready ? storyLength : 1)
       if (!gl.domElement.classList.contains('arrival-ready')) {
         if (!fallback && requested > 1 && !room?.ready) return
         gl.domElement.classList.add('arrival-ready')
-        travel.current = target
+        guide.current = travel.current = target
       }
-      if (fallback) travel.current = 0
-      else if (travel.current !== target) {
-        travel.current = advanceTravel(travel.current, target, dt)
-        if (travel.current !== target) invalidate()
+      if (fallback) guide.current = travel.current = 0
+      else if (guide.current !== target || travel.current !== target) {
+        // The guide bounds large browser jumps. A short second response
+        // rounds off velocity reversals without intercepting native scroll.
+        guide.current = advanceTravel(guide.current, target, dt)
+        travel.current = MathUtils.damp(travel.current, guide.current, 27, dt)
+        if (guide.current === target && Math.abs(travel.current - target) < 0.0001) travel.current = target
+        else invalidate()
       } else if (target === 0 && intro.current < 1) {
         intro.current = Math.min(1, intro.current + Math.min(delta, 0.08) / 5.5)
         invalidate()
@@ -213,7 +216,7 @@ function ArrivalSequence({ scroll, registerWake, present }: SceneProps) {
       light.color.lerpColors(skyLight, room.hemi.color, blend)
       light.groundColor.lerpColors(groundLight, room.hemi.groundColor, blend)
       light.intensity = MathUtils.lerp(0.46, room.hemi.intensity, blend)
-      room.update(z, blend, dt, travel.current >= collectionStart)
+      room.update(z, blend, dt, travel.current >= collectionStart && travel.current <= collectionEnd)
     }
   })
 

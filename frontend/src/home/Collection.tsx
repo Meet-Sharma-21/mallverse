@@ -52,7 +52,7 @@ export default function Collection({ active }: { active: boolean }) {
   const tabIndex = active ? undefined : -1
 
   return (
-    <aside className="collection-showcase" aria-label="Featured collection" aria-hidden={!active}>
+    <aside className="collection-showcase" aria-label="Featured collection" inert={!active} aria-hidden={!active}>
       <div className="collection-composition">
         {featuredPieces.map(piece => (
           <a
@@ -79,12 +79,6 @@ export default function Collection({ active }: { active: boolean }) {
       </div>
       <div className="collection-footnote">
         <span>Luxury watch, fashion &amp; footwear maisons planned across Levels G–L2.</span>
-        <a href="#catalogue" tabIndex={tabIndex}>
-          Full catalogue
-          <svg aria-hidden="true" width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" strokeWidth="1.4">
-            <path d="M1 6h13M9.5 1.5 14 6l-4.5 4.5" />
-          </svg>
-        </a>
       </div>
     </aside>
   )
