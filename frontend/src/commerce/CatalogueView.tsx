@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ApiError, getResponseSequence, isApiError, listProducts, type ListProductsOptions, type ProductListResponse, type ProductSort, type ProductSummary } from '../api/index.ts'
 import { productCatalogue } from '../products/catalog'
 import type { ProductDefinition } from '../products/types.ts'
@@ -24,9 +24,10 @@ import {
   type CatalogueQueryParams,
   type CatalogueStockFilter,
 } from './catalogueBrowse.ts'
-import { CANONICAL_MALL_SLUG } from './catalogueState.ts'
+import { CANONICAL_MALL_SLUG, CANONICAL_STORE_SLUG } from './catalogueState.ts'
 import type { DefaultSkuCandidate } from './productDetail.ts'
 import { useCommerce } from './useCommerce.ts'
+import { BoutiqueVisual } from './BoutiqueVisual'
 import './catalogue.css'
 
 export type ProductsFetcher = (
@@ -39,10 +40,10 @@ export type CatalogueViewProps = Readonly<{
   onOpenProduct: (
     product: ProductSummary,
     trigger: HTMLButtonElement,
-    inspect: boolean,
     descriptor?: ProductDefinition,
     defaultSkuMeta?: DefaultSkuCandidate,
   ) => void
+  navigation: ReactNode
   hidden?: boolean
   initialStore?: string
   fetchProducts?: ProductsFetcher
@@ -63,17 +64,15 @@ function currentTimeStamp(): string {
 export function CatalogueView({
   descriptors,
   onOpenProduct,
+  navigation,
   hidden,
   initialStore = '',
   fetchProducts = listProducts,
 }: CatalogueViewProps) {
   const titleId = useId()
-  const searchInputId = useId()
-  const storeSelectId = useId()
-  const categorySelectId = useId()
-  const stockSelectId = useId()
-  const sortSelectId = useId()
-
+  const menuId = useId()
+  const filtersId = useId()
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const { state: mallState, refresh } = useCommerce()
 
   const [searchInput, setSearchInput] = useState('')
@@ -280,319 +279,220 @@ export function CatalogueView({
     executeFetch(browseState.query, 'more', { cursor: currentCursor })
   }, [browseState.hasMore, browseState.nextCursor, browseState.query, browseState.status, executeFetch])
 
-  const { activeStores, plannedStores } = useMemo(() => {
-    const active = []
-    const planned = []
-    for (const slug of mallState.storeOrder) {
-      const store = mallState.storesBySlug[slug]
-      if (!store) continue
-      if (store.status === 'active') active.push(store)
-      else planned.push(store)
-    }
-    return { activeStores: active, plannedStores: planned }
-  }, [mallState.storeOrder, mallState.storesBySlug])
+  const activeStores = mallState.storeOrder.map(slug => mallState.storesBySlug[slug])
+    .filter(store => store?.status === 'active')
+  const categories = useMemo(() => {
+    const published = new Map(Object.values(mallState.productsByKey).map(item => [item.category.slug, item.category.name]))
+    for (const category of Object.values(browseState.knownCategories)) published.set(category.slug, category.name)
+    return [...published].sort((a, b) => a[1].localeCompare(b[1]))
+  }, [browseState.knownCategories, mallState.productsByKey])
 
-  const categoryOptions = useMemo(
-    () =>
-      Object.values(browseState.knownCategories).sort((a, b) => a.name.localeCompare(b.name)),
-    [browseState.knownCategories],
-  )
-
-  const activeFiltersApplied = hasActiveCatalogueFilters({
-    ...browseState.query,
-    q: normalizeSearchInput(searchInput) || browseState.query.q,
-  })
-  const isBusy = browseState.status === 'loading' || browseState.status === 'searching'
-  const isLoadingMore = browseState.status === 'loading_more'
+  const { query, items, status, isStale, paginationError } = browseState
+  const isBusy = status === 'loading' || status === 'searching'
+  const isLoadingMore = status === 'loading_more'
+  const applied: { key: 'store' | 'category' | 'stockFilter'; label: string }[] = []
+  if (query.store) applied.push({ key: 'store', label: mallState.storesBySlug[query.store]?.name ?? 'Selected store' })
+  if (query.category) {
+    const category = categories.find(([slug]) => slug === query.category)
+    applied.push({ key: 'category', label: category?.[1] ?? 'Selected category' })
+  }
+  if (query.stockFilter !== 'all') {
+    applied.push({ key: 'stockFilter', label: query.stockFilter === 'in_stock' ? 'In stock' : 'Out of stock' })
+  }
+  const filtered = hasActiveCatalogueFilters(query)
+  const cards = useMemo(() => items.map(item => {
+    const match = resolveInspectableDescriptor(item, descriptors, CANONICAL_MALL_SLUG, productCatalogue)
+    return { item, descriptor: match.status === 'inspectable' ? match.descriptor : undefined }
+  }), [items, descriptors])
+  const feature = !filtered && cards.find(({ descriptor }) =>
+    descriptor?.storeId === CANONICAL_STORE_SLUG && descriptor.id === 'ELEC-HP-001')
+  const open = ({ item, descriptor }: typeof cards[number], trigger: HTMLButtonElement) => {
+    const meta = itemMetaRef.current.get(item)
+    onOpenProduct(item, trigger, descriptor, meta && { sku: item.default_variant_sku, ...meta, isStale })
+  }
 
   return (
     <section className="catalogue-view" aria-labelledby={titleId} hidden={hidden}>
-      <header className="catalogue-header">
-        <div>
-          <p className="catalogue-eyebrow">Commercial Catalogue</p>
-          <h1 id={titleId}>MallVerse Directory &amp; Catalogue</h1>
+      {!hidden && <header className="boutique-header boutique-wrap">
+        <a href="#" className="boutique-brand" aria-label="MallVerse home">
+          <svg aria-hidden="true" width="40" height="34" viewBox="0 0 44 36" fill="none"
+            stroke="currentColor" strokeWidth="1.65">
+            <path d="M2 32 10 4l12 21L34 4l8 28M9 32l4-14 9 15 9-15 4 14" />
+          </svg>
+          MallVerse
+        </a>
+        <div className="boutique-search" role="search">
+          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <circle cx="8" cy="8" r="6.5" /><path d="m13 13 5.5 5.5" />
+          </svg>
+          <input type="search" aria-label="Search products" placeholder="Search products" value={searchInput}
+            maxLength={CATALOGUE_MAX_SEARCH_LENGTH} onChange={event => setSearchInput(event.target.value)}
+            onKeyDown={handleSearchKeyDown} />
+          {searchInput && <button type="button" aria-label="Clear search" onClick={handleClearSearch}>×</button>}
         </div>
-        <p className="catalogue-subtitle">
-          Search, filter, and sort published demonstration products from active stores, then inspect supported assets in the single-canvas 3D studio.
-        </p>
-      </header>
+        <nav aria-label="Shopping">
+          <a href="#explore">Enter the Mall <span aria-hidden="true">↗</span></a>
+          <button type="button" popoverTarget={menuId}>Menu
+            <svg aria-hidden="true" width="22" height="16" viewBox="0 0 22 16" stroke="currentColor" strokeWidth="1.5">
+              <path d="M0 4h22M0 12h22" />
+            </svg>
+          </button>
+          <div id={menuId} className="boutique-menu" popover="auto" onClick={event => {
+            if ((event.target as Element).closest('a, button')) event.currentTarget.hidePopover()
+          }}>
+            {navigation}
+          </div>
+        </nav>
+      </header>}
 
-      <div className="catalogue-controls" role="search" aria-label="Search and filter catalogue">
-        <div className="catalogue-field catalogue-field-search">
-          <label htmlFor={searchInputId}>Search products</label>
-          <div className="catalogue-search-row">
-            <input
-              id={searchInputId}
-              type="search"
-              value={searchInput}
-              maxLength={CATALOGUE_MAX_SEARCH_LENGTH}
-              placeholder="Name, product code, or keyword…"
-              onChange={event => setSearchInput(event.target.value)}
-              onKeyDown={handleSearchKeyDown}
-            />
-            {(searchInput.length > 0 || browseState.query.q.length > 0) && (
-              <button type="button" className="catalogue-btn" onClick={handleClearSearch}>
-                Clear
+      {feature && (
+        <div className="boutique-feature">
+          <div className="boutique-wrap">
+            <div className="boutique-portrait">
+              <BoutiqueVisual product={feature.descriptor} featured />
+            </div>
+            <div className="boutique-feature-copy">
+              <p>In focus · {feature.item.store.name}</p>
+              <h1 id={titleId}>Discover the <em>extraordinary.</em></h1>
+              <button type="button" onClick={event => open(feature, event.currentTarget)}>
+                <span>{feature.item.name}</span>
+                <span>{priceLabel(feature.item, isStale)}</span>
+                <svg aria-hidden="true" width="24" height="16" viewBox="0 0 24 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+                  <path d="M0 8h22M15 1l7 7-7 7" />
+                </svg>
               </button>
-            )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="boutique-wrap boutique-results">
+        <div className="boutique-toolbar">
+          {feature ? <h2>The collection</h2> : <h1 id={titleId}>{query.q ? 'Search results' : 'The collection'}</h1>}
+          <span role="status">
+            {isBusy ? (items.length ? 'Updating…' : 'Loading…') :
+              status !== 'error' && `${items.length}${browseState.hasMore || browseState.resultLimitReached ? '+' : ''} ${items.length === 1 ? 'item' : 'items'}`}
+          </span>
+          <div className="boutique-tools">
+            <button type="button" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(!filtersOpen)}>
+              <svg aria-hidden="true" width="19" height="18" viewBox="0 0 20 18" stroke="currentColor" fill="none" strokeWidth="1.4">
+                <path d="M0 5h4m4 0h12M0 13h12m4 0h4"/><circle cx="6" cy="5" r="2"/><circle cx="14" cy="13" r="2"/>
+              </svg>
+              Filters{applied.length > 0 && ` (${applied.length})`}
+            </button>
+            <label className="boutique-sort">
+              {query.sort === DEFAULT_CATALOGUE_QUERY.sort ? 'Sort by' : CATALOGUE_SORT_OPTIONS.find(o => o.value === query.sort)?.label}
+              <svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="m1 1 5 5 5-5"/>
+              </svg>
+              <select aria-label="Sort by" value={query.sort} onChange={event => updateFilter({ sort: event.target.value as ProductSort })}>
+                {CATALOGUE_SORT_OPTIONS.map(option => (
+                  <option key={option.value} value={option.value}>
+                    {option.value === DEFAULT_CATALOGUE_QUERY.sort ? 'Default order' : option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         </div>
 
-        <div className="catalogue-field">
-          <label htmlFor={storeSelectId}>Storefront</label>
-          <select
-            id={storeSelectId}
-            value={browseState.query.store}
-            onChange={event => updateFilter({ store: event.target.value })}
-          >
-            <option value="">
-              All active stores
-            </option>
-            {browseState.query.store && !mallState.storesBySlug[browseState.query.store] && (
-              <option value={browseState.query.store}>{browseState.query.store}</option>
-            )}
-            {activeStores.length > 0 && (
-              <optgroup label="Active storefronts">
-                {activeStores.map(store => (
-                  <option key={store.slug} value={store.slug}>
-                    {store.name} · Floor {store.floor.code} ({store.published_product_count})
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {plannedStores.length > 0 && (
-              <optgroup label="Planned stores (No inventory yet)">
-                {plannedStores.map(store => (
-                  <option key={store.slug} value={store.slug} disabled>
-                    {store.name} · Floor {store.floor.code} (Planned)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+        <div id={filtersId} className="boutique-filters" hidden={!filtersOpen}>
+          <label>Store
+            <select value={query.store} onChange={event => updateFilter({ store: event.target.value })}>
+              <option value="">All stores</option>
+              {query.store && !activeStores.some(store => store.slug === query.store) &&
+                <option value={query.store}>Selected store</option>}
+              {activeStores.map(store => <option key={store.slug} value={store.slug}>{store.name}</option>)}
+            </select>
+          </label>
+          <label>Category
+            <select value={query.category} onChange={event => updateFilter({ category: event.target.value })}>
+              <option value="">All categories</option>
+              {query.category && !categories.some(([slug]) => slug === query.category) &&
+                <option value={query.category}>Selected category</option>}
+              {categories.map(([slug, name]) => <option key={slug} value={slug}>{name}</option>)}
+            </select>
+          </label>
+          <label>Availability
+            <select value={query.stockFilter} onChange={event => updateFilter({ stockFilter: event.target.value as CatalogueStockFilter })}>
+              <option value="all">All availability</option>
+              <option value="in_stock">In stock</option>
+              <option value="out_of_stock">Out of stock</option>
+            </select>
+          </label>
         </div>
 
-        <div className="catalogue-field">
-          <label htmlFor={categorySelectId}>Category</label>
-          <select
-            id={categorySelectId}
-            value={browseState.query.category}
-            onChange={event => updateFilter({ category: event.target.value })}
-          >
-            <option value="">All categories</option>
-            {browseState.query.category && !browseState.knownCategories[browseState.query.category] && (
-              <option value={browseState.query.category}>{browseState.query.category}</option>
-            )}
-            {categoryOptions.map(category => (
-              <option key={category.slug} value={category.slug}>
-                {category.name}
-              </option>
+        {filtered && (
+          <div className="boutique-applied">
+            {applied.map(({ key, label }) => (
+              <button type="button" key={key} onClick={() => updateFilter({ [key]: DEFAULT_CATALOGUE_QUERY[key] })}
+                aria-label={`Remove ${label} filter`}>
+                {label} <span aria-hidden="true">×</span>
+              </button>
             ))}
-          </select>
-        </div>
+            <button type="button" onClick={handleResetFilters}>Clear all</button>
+          </div>
+        )}
 
-        <div className="catalogue-field">
-          <label htmlFor={stockSelectId}>Availability</label>
-          <select
-            id={stockSelectId}
-            value={browseState.query.stockFilter}
-            onChange={event =>
-              updateFilter({ stockFilter: event.target.value as CatalogueStockFilter })
-            }
-          >
-            <option value="all">All availability</option>
-            <option value="in_stock">In stock only</option>
-            <option value="out_of_stock">Out of stock only</option>
-          </select>
-        </div>
+        {status === 'error' && (
+          <div className="catalogue-banner" role="alert">
+            <span>{isStale ? 'Showing your last results. Prices and availability may have changed.' : 'We couldn’t load the collection. Please try again.'}</span>
+            <button type="button" className="catalogue-btn" onClick={handleRetry}>Retry</button>
+          </div>
+        )}
 
-        <div className="catalogue-field">
-          <label htmlFor={sortSelectId}>Sort by</label>
-          <select
-            id={sortSelectId}
-            value={browseState.query.sort}
-            onChange={event => updateFilter({ sort: event.target.value as ProductSort })}
-          >
-            {CATALOGUE_SORT_OPTIONS.map(option => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+        {items.length > 0 ? (
+          <ul className="catalogue-grid" aria-busy={isBusy || isLoadingMore}>
+            {cards.map(card => {
+              const { item, descriptor } = card
+              const stock = formatCatalogueCardStock(item, isStale)
+              return (
+                <li key={makeCatalogueItemKey(item)}>
+                  <button type="button" className="catalogue-card" onClick={event => open(card, event.currentTarget)}>
+                    <span className="catalogue-card-visual">
+                      <BoutiqueVisual product={descriptor} />
+                    </span>
+                    <span className="catalogue-card-name">{item.name}</span>
+                    <span className="catalogue-card-price">{priceLabel(item, isStale)}</span>
+                    <span className="catalogue-card-stock" data-stock={stock.kind}>
+                      {stock.kind === 'in_stock' ? 'In stock' : stock.kind === 'stale' ? 'Stock unconfirmed' : stock.label}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : status === 'ready' && (
+          <div className="catalogue-empty">
+            <p>{filtered ? 'No products match your selection.' : 'There are no products available right now.'}</p>
+            {filtered && <button type="button" className="catalogue-btn" onClick={handleResetFilters}>View all products</button>}
+          </div>
+        )}
 
-      <div className="catalogue-status-strip" role="status" aria-live="polite">
-        <div className="catalogue-status-badges">
-          {browseState.status === 'loading' && (
-            <span className="catalogue-pill">Loading live product catalogue…</span>
-          )}
-          {browseState.status === 'searching' && (
-            <span className="catalogue-pill" data-tone={browseState.isStale ? 'stale' : undefined}>
-              Updating catalogue results…
-            </span>
-          )}
-          {browseState.status === 'ready' && (
-            <span className="catalogue-pill">
-              Showing {browseState.items.length} {browseState.items.length === 1 ? 'product' : 'products'}
-              {browseState.hasMore ? ' (more available)' : ''}
-              {browseState.lastUpdatedAt ? ` · Synced ${browseState.lastUpdatedAt}` : ''}
-            </span>
-          )}
-          {browseState.isStale && browseState.status === 'error' && (
-            <span className="catalogue-pill" data-tone="stale">
-              Showing last known results. Prices and availability are unconfirmed.
-            </span>
-          )}
-        </div>
-
-        {activeFiltersApplied && (
-          <button type="button" className="catalogue-btn" onClick={handleResetFilters}>
-            Reset filters
-          </button>
+        {paginationError ? (
+          <div className="catalogue-banner" role="alert">
+            <span>We couldn’t load more products.</span>
+            {paginationError.code === 'invalid_cursor'
+              ? <button type="button" className="catalogue-btn" onClick={handleRetry}>Reload collection</button>
+              : <button type="button" className="catalogue-btn" onClick={handleLoadMore}>Retry</button>}
+          </div>
+        ) : (browseState.hasMore || isLoadingMore) && (
+          <div className="catalogue-pagination">
+            <button type="button" className="catalogue-btn" disabled={isBusy || isLoadingMore || !browseState.nextCursor} onClick={handleLoadMore}>
+              {isLoadingMore ? 'Loading more…' : 'Load more'}
+            </button>
+          </div>
+        )}
+        {browseState.resultLimitReached && !isBusy && (
+          <p role="status">Refine your filters to see more products.</p>
         )}
       </div>
-
-      {browseState.status === 'error' && browseState.error && (
-        <div className="catalogue-banner" data-tone="error" role="alert">
-          <div className="catalogue-banner-text">
-            <strong>Live catalogue unavailable: {browseState.error.title}</strong>
-            <p>
-              {browseState.isStale
-                ? 'Previously loaded items remain visible below as stale snapshots. Other 3D MallVerse views remain fully usable.'
-                : 'Other 3D MallVerse views remain fully usable while offline.'}
-              {browseState.error.requestId ? ` (Request ${browseState.error.requestId})` : ''}
-            </p>
-          </div>
-          <button type="button" className="catalogue-btn catalogue-btn-primary" onClick={handleRetry}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {browseState.items.length > 0 ? (
-        <ul className="catalogue-grid">
-          {browseState.items.map(item => {
-            const match = resolveInspectableDescriptor(item, descriptors, CANONICAL_MALL_SLUG, productCatalogue)
-            const stock = formatCatalogueCardStock(item, browseState.isStale)
-            const formattedPrice = formatCataloguePrice(item, browseState.isStale)
-
-            return (
-              <li
-                key={`${item.store.slug}::${item.product_code}`}
-                className="catalogue-card"
-                data-stale={browseState.isStale}
-                data-listing-id={item.listing_id}
-              >
-                <div className="catalogue-card-body">
-                  <div className="catalogue-card-visual">
-                    <span className="catalogue-card-category">{item.category.name}</span>
-                    <span
-                      className="catalogue-card-3d-badge"
-                      data-ready={match.status === 'inspectable'}
-                    >
-                      {match.status === 'inspectable' ? '3D Ready' : '3D preview unavailable'}
-                    </span>
-                  </div>
-                  <h2>{item.name}</h2>
-                  <p className="catalogue-card-code">{item.product_code}</p>
-                  <p className="catalogue-card-store">
-                    {item.store.name} · Floor {item.store.floor_code}
-                  </p>
-                  {item.description && <p className="catalogue-card-description">{item.description}</p>}
-                </div>
-
-                <div className="catalogue-card-commerce">
-                  <div className="catalogue-card-price-row">
-                    {formattedPrice && <span className="catalogue-card-price">{formattedPrice}</span>}
-                    <span className="catalogue-card-stock" data-stock={stock.kind}>
-                      {stock.label}
-                    </span>
-                  </div>
-                  <span className="catalogue-card-sku">
-                    SKU {item.default_variant_sku} · {item.variant_count}{' '}
-                    {item.variant_count === 1 ? 'variant' : 'variants'}
-                  </span>
-                  <div className="catalogue-card-actions">
-                    {match.status === 'inspectable' && (
-                      <button
-                        type="button"
-                        className="catalogue-btn catalogue-btn-primary"
-                        onClick={event => {
-                          const meta = itemMetaRef.current.get(item)
-                          const defaultSkuMeta = meta ? { sku: item.default_variant_sku, ...meta, isStale: browseState.isStale } : undefined
-                          onOpenProduct(item, event.currentTarget, true, match.descriptor, defaultSkuMeta)
-                        }}
-                      >
-                        Inspect in 3D
-                      </button>
-                    )}
-                    <button type="button" className="catalogue-btn" onClick={event => {
-                      const meta = itemMetaRef.current.get(item)
-                      const defaultSkuMeta = meta ? { sku: item.default_variant_sku, ...meta, isStale: browseState.isStale } : undefined
-                      onOpenProduct(item, event.currentTarget, false, match.status === 'inspectable' ? match.descriptor : undefined, defaultSkuMeta)
-                    }}>
-                      View details
-                    </button>
-                  </div>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        browseState.status === 'ready' && (
-          <div className="catalogue-empty">
-            <p>No published products match your search or filter criteria.</p>
-            {activeFiltersApplied && (
-              <button type="button" className="catalogue-btn catalogue-btn-primary" onClick={handleResetFilters}>
-                Reset search &amp; filters
-              </button>
-            )}
-          </div>
-        )
-      )}
-
-      {browseState.paginationError && (
-        <div className="catalogue-banner" data-tone="error" role="alert">
-          <div className="catalogue-banner-text">
-            <strong>Could not load additional products: {browseState.paginationError.title}</strong>
-            <p>
-              {browseState.paginationError.code === 'invalid_cursor'
-                ? 'This pagination cursor expired or no longer matches the active query.'
-                : 'Existing results remain preserved above.'}
-            </p>
-          </div>
-          {browseState.paginationError.code === 'invalid_cursor' ? (
-            <button type="button" className="catalogue-btn catalogue-btn-primary" onClick={handleRetry}>
-              Reload from start
-            </button>
-          ) : (
-            <button type="button" className="catalogue-btn catalogue-btn-primary" onClick={handleLoadMore}>
-              Retry page
-            </button>
-          )}
-        </div>
-      )}
-
-      {(browseState.hasMore || isLoadingMore) && (
-        <div className="catalogue-pagination">
-          <span className="catalogue-pagination-meta">
-            Loaded {browseState.items.length} products
-          </span>
-          <button
-            type="button"
-            className="catalogue-btn catalogue-btn-primary"
-            disabled={isBusy || isLoadingMore || !browseState.nextCursor}
-            onClick={handleLoadMore}
-          >
-            {isLoadingMore ? 'Loading more…' : 'Load more'}
-          </button>
-        </div>
-      )}
-      {browseState.resultLimitReached && !isBusy && (
-        <p className="catalogue-pagination-meta" role="status">Refine your filters to see results beyond the display limit.</p>
-      )}
     </section>
   )
+}
+
+function priceLabel(item: ProductSummary, stale: boolean) {
+  const price = formatCataloguePrice(item, false)?.replace(/\.00$/, '')
+  if (!price) return 'Price unavailable'
+  return stale ? `${price} last known` : price
 }

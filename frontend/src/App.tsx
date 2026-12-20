@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import Arrival from './home/Arrival'
 import type { ProductSummary } from './api/index.ts'
 import { CatalogueView, CommerceProvider, CommerceStatusBar, useCommerce } from './commerce/index.ts'
@@ -58,8 +58,10 @@ function AppContent({ view, initialProductId }: { view: Experience; initialProdu
     [initialProductId],
   )
   const [catalogueEntry, setCatalogueEntry] = useState<CatalogueEntry | null>(null)
+  const browsing = view === 'catalogue' && !catalogueEntry
   const [directoryStore, setDirectoryStore] = useState('')
   const catalogueTrigger = useRef<HTMLButtonElement | null>(null)
+  const catalogueScroll = useRef(0)
   const catalogueBack = useRef<HTMLButtonElement>(null)
   const detailTitle = useId()
   const [usePremium, setUsePremium] = useState(true)
@@ -69,19 +71,22 @@ function AppContent({ view, initialProductId }: { view: Experience; initialProdu
   const openCatalogueProduct = useCallback((
     item: ProductSummary,
     trigger: HTMLButtonElement,
-    inspect: boolean,
     descriptor?: ProductDefinition,
     defaultSkuMeta?: DefaultSkuCandidate,
   ) => {
     catalogueTrigger.current = trigger
-    setCatalogueEntry({ item, inspect, descriptor, defaultSkuMeta })
+    catalogueScroll.current = window.scrollY
+    setCatalogueEntry({ item, inspect: false, descriptor, defaultSkuMeta })
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (view !== 'catalogue') return
-    if (catalogueEntry) catalogueBack.current?.focus()
-    else {
-      catalogueTrigger.current?.focus({ preventScroll: true })
+    if (catalogueEntry) {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      catalogueBack.current?.focus({ preventScroll: true })
+    } else if (catalogueTrigger.current) {
+      window.scrollTo({ top: catalogueScroll.current, behavior: 'instant' })
+      catalogueTrigger.current.focus({ preventScroll: true })
       catalogueTrigger.current = null
     }
   }, [catalogueEntry, view])
@@ -91,9 +96,21 @@ function AppContent({ view, initialProductId }: { view: Experience; initialProdu
     ? collection.find(item => item.id === catalogueDescriptor.id && item.storeId === catalogueDescriptor.storeId)
     : undefined
 
+  const directory = (
+    <CommerceStatusBar compact={browsing} onShowroom={() => {
+      setCatalogueEntry(null)
+      location.hash = 'showroom'
+    }} onCatalogue={store => {
+      catalogueTrigger.current = null
+      setCatalogueEntry(null)
+      setDirectoryStore(store)
+      location.hash = 'catalogue'
+    }} />
+  )
+
   return (
-    <div className="showcase">
-      <header className="masthead">
+    <div className={browsing ? 'showcase boutique' : 'showcase'}>
+      {!browsing && <header className="masthead">
         <a className="home-link" href="#" aria-label="MallVerse home" title="Return home">
           <svg aria-hidden="true" width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M17 8H2m6-6L2 8l6 6" />
@@ -117,17 +134,9 @@ function AppContent({ view, initialProductId }: { view: Experience; initialProdu
             </button>
           ))}
         </nav>
-      </header>
+      </header>}
       <main>
-      <CommerceStatusBar onShowroom={() => {
-        setCatalogueEntry(null)
-        location.hash = 'showroom'
-      }} onCatalogue={store => {
-        catalogueTrigger.current = null
-        setCatalogueEntry(null)
-        setDirectoryStore(store)
-        location.hash = 'catalogue'
-      }} />
+      {!browsing && directory}
       {isPreview && (view === 'explore' || view === 'showroom' || view === 'product' || catalogueModel) && (
         <label className="product-picker">
           Local collection
@@ -139,6 +148,11 @@ function AppContent({ view, initialProductId }: { view: Experience; initialProdu
         </label>
       )}
       {view === 'catalogue' && <CatalogueView key={directoryStore} initialStore={directoryStore}
+        navigation={<>
+          {experiences.map(([id, label]) => id !== 'catalogue' && id !== 'explore' &&
+            <a key={id} href={`#${id}`}>{label}</a>)}
+          {directory}
+        </>}
         descriptors={collection} onOpenProduct={openCatalogueProduct} hidden={!!catalogueEntry} />}
       {view === 'explore' ? (
         <Suspense key="explore" fallback={<p role="status">Loading Explore Mall…</p>}>
@@ -162,6 +176,12 @@ function AppContent({ view, initialProductId }: { view: Experience; initialProdu
             <button ref={catalogueBack} type="button" className="catalogue-btn" onClick={() => setCatalogueEntry(null)}>
               Back to Catalogue
             </button>
+            {catalogueDescriptor && !catalogueEntry.inspect && (
+              <button type="button" className="catalogue-btn catalogue-btn-primary"
+                onClick={() => setCatalogueEntry({ ...catalogueEntry, inspect: true })}>
+                Inspect in 3D
+              </button>
+            )}
           </div>
           {catalogueModel ? <ProductViewer product={catalogueModel} catalogueDefaultSku={catalogueEntry.item.default_variant_sku}
             catalogueDefault={catalogueEntry.defaultSkuMeta} /> : (

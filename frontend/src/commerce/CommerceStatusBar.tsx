@@ -11,7 +11,8 @@ const layout = {
   stores: atriumDirectoryStores,
 }
 
-export function CommerceStatusBar({ onShowroom, onCatalogue }: {
+export function CommerceStatusBar({ onShowroom, onCatalogue, compact = false }: {
+  compact?: boolean
   onShowroom: () => void
   onCatalogue: (store: string) => void
 }) {
@@ -31,9 +32,9 @@ export function CommerceStatusBar({ onShowroom, onCatalogue }: {
   }
 
   return (
-    <section className="commerce-bar" aria-label="Live mall catalogue status">
+    <section className="commerce-bar" aria-label={compact ? 'Shopping options' : 'Live mall catalogue status'}>
       <div className="commerce-bar-row">
-        <div className="commerce-bar-summary" role="status" aria-live="polite">
+        {!compact && <div className="commerce-bar-summary" role="status" aria-live="polite">
           {state.status === 'loading' && !state.hasLoadedOnce && (
             <span className="commerce-badge" data-tone="loading">
               Syncing live MallVerse catalogue…
@@ -69,11 +70,11 @@ export function CommerceStatusBar({ onShowroom, onCatalogue }: {
               {state.assetMismatches.length} asset reference check notice{state.assetMismatches.length === 1 ? '' : 's'}
             </span>
           )}
-        </div>
+        </div>}
 
         <div className="commerce-bar-actions">
           <details ref={menu} className="commerce-directory">
-            <summary ref={summary}>Directory ({directory.floors.length} floors)</summary>
+            <summary ref={summary}>{compact ? 'Mall directory' : `Directory (${directory.floors.length} floors)`}</summary>
             <div className="commerce-directory-panel">
               <p className="commerce-directory-meta">
                 {state.isStale ? 'Last known commercial directory' : state.hasLoadedOnce ? 'Commercial directory' : 'Commercial metadata unavailable'}
@@ -129,7 +130,7 @@ export function CommerceStatusBar({ onShowroom, onCatalogue }: {
             disabled={state.status === 'loading'}
             onClick={retry}
           >
-            {state.status === 'loading' ? 'Syncing…' : state.status === 'error' ? 'Retry' : 'Refresh'}
+            {state.status === 'loading' ? 'Syncing…' : state.status === 'error' ? 'Retry' : compact ? 'Refresh catalogue' : 'Refresh'}
           </button>
         </div>
       </div>
