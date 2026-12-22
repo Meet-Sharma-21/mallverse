@@ -11,7 +11,7 @@ from app.config import SCHEMA, TARGETS, ConfigurationError, Environment
 
 def migration_identity(environment: Environment) -> tuple[str, str, str]:
     if environment not in TARGETS:
-        raise ConfigurationError("Use the explicit Alembic target development or test.")
+        raise ConfigurationError("Use the explicit Alembic target development, test or production.")
     database, _ = TARGETS[environment]
     return database, f"{database}_migrator", f"{database}_app"
 

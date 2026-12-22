@@ -458,7 +458,7 @@ def test_seed_cli_rejects_invalid_or_missing_target(argv):
     ("exc_factory", "expected_prefix"),
     [
         (lambda: ConfigurationError("Use an interactive Terminal for the hidden migration password prompt."), "Seed aborted (test)"),
-        (lambda: SeedConflictError("Expected Alembic revision '0001_catalogue'."), "Seed aborted (test)"),
+        (lambda: SeedConflictError("Expected Alembic revision '0002_customer_auth'."), "Seed aborted (test)"),
     ],
 )
 def test_seed_cli_handles_configuration_and_conflict_errors(monkeypatch, capsys, exc_factory, expected_prefix):
@@ -536,5 +536,5 @@ def test_verify_schema_revision_rejects_uninitialized_or_mismatched_revision():
 
     conn_wrong = MagicMock()
     conn_wrong.scalar.return_value = "0002_future"
-    with pytest.raises(SeedConflictError, match="0001_catalogue"):
+    with pytest.raises(SeedConflictError, match="0002_customer_auth"):
         _verify_schema_revision(conn_wrong)

@@ -1,12 +1,14 @@
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Literal, Self
 
 from dotenv import dotenv_values
-from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from sqlalchemy import URL
 
-Environment = Literal["development", "test"]
+Environment = Literal["development", "test", "production"]
 BACKEND = Path(__file__).resolve().parents[1]
 SCHEMA = "mallverse"
 
@@ -14,6 +16,7 @@ SCHEMA = "mallverse"
 TARGETS = {
     "development": ("mallverse_dev", ".env"),
     "test": ("mallverse_test", ".env.test"),
+    "production": ("mallverse_prod", ".env.production"),
 }
 
 
@@ -31,6 +34,26 @@ class Settings(BaseSettings):
     db_user: str = Field(validation_alias="DB_USER")
     db_password: SecretStr = Field(validation_alias="DB_PASSWORD", repr=False)
 
+    auth_origins: tuple[str, ...] = Field(default=(), validation_alias="AUTH_ORIGINS")
+    session_seconds: int = Field(default=43200, ge=300, le=86400, validation_alias="SESSION_SECONDS")
+
+    @field_validator("auth_origins", mode="before")
+    @classmethod
+    def split_origins(cls, value):
+        return tuple(s.strip() for s in value.split(",")) if isinstance(value, str) else value
+
+    @property
+    def browser_origins(self) -> tuple[str, ...]:
+        return self.auth_origins or ("http://localhost:5173", "http://127.0.0.1:5173")
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def cookie_name(self) -> str:
+        return "__Host-mallverse_session" if self.secure_cookies else "mallverse_session"
+
     @classmethod
     def settings_customise_sources(
         cls, settings_cls: type[BaseSettings], init_settings: PydanticBaseSettingsSource,
@@ -46,6 +69,18 @@ class Settings(BaseSettings):
             raise ValueError("Database and runtime role must match the environment")
         if not self.db_password.get_secret_value().strip():
             raise ValueError("Database password is required")
+        for origin in self.browser_origins:
+            parsed = urlsplit(origin)
+            host = parsed.hostname or ""
+            port = f":{parsed.port}" if parsed.port is not None else ""
+            if origin != f"{parsed.scheme}://{host}{port}" or parsed.port == 0:
+                raise ValueError("Use exact browser origins")
+            if self.secure_cookies:
+                if (parsed.scheme != "https" or host in {"localhost", "127.0.0.1"} or
+                        not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]*[.])+[a-z]{2,63}", host)):
+                    raise ValueError("Production requires explicit HTTPS browser origins")
+            elif parsed.scheme not in {"http", "https"} or host not in {"localhost", "127.0.0.1"}:
+                raise ValueError("Local browser origins must be loopback")
         return self
 
     def database_url(self) -> URL:
@@ -61,7 +96,7 @@ class Settings(BaseSettings):
 
 def load_settings(environment: Environment) -> Settings:
     if environment not in TARGETS:
-        raise ConfigurationError("Select development or test explicitly.")
+        raise ConfigurationError("Select a supported database target explicitly.")
     _, filename = TARGETS[environment]
     path = BACKEND / filename
     if not path.is_file():
@@ -71,7 +106,7 @@ def load_settings(environment: Environment) -> Settings:
         # supply fields omitted from it or swap the application into another DB.
         settings = Settings.model_validate(dotenv_values(path, interpolate=False))
     except (ValidationError, OSError, UnicodeError):
-        raise ConfigurationError(f"Invalid database settings in backend/{filename}.") from None
+        raise ConfigurationError(f"Invalid database settings or auth configuration in backend/{filename}.") from None
     if settings.environment != environment:
         raise ConfigurationError(f"APP_ENV must match backend/{filename}.")
     return settings

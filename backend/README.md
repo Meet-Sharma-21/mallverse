@@ -1,14 +1,15 @@
 # MallVerse backend
 
-Phase 12.1B provides a FastAPI application, health checks, and the initial catalogue schema. PostgreSQL must already be running for the readiness check and migrations.
+The FastAPI application provides catalogue, health and customer authentication endpoints. PostgreSQL must already be running for the readiness check and migrations.
 
 ## Start locally
 
-From the repository root, run:
+Use Python 3.13 and the backend virtual environment. From the repository root, run
 
 ```sh
 cd backend
-.venv/bin/python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+.venv/bin/python -m pip install --only-binary=:all: -r requirements.lock
+.venv/bin/python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers
 ```
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) or the [OpenAPI document](http://127.0.0.1:8000/openapi.json).
@@ -38,7 +39,7 @@ Apply the migration to **mallverse_test** first. Alembic prompts for `mallverse_
 .venv/bin/python -m pytest -q -m integration -s
 ```
 
-Expect revision `0001_catalogue (head)`. The test command uses the test application settings for API and access checks. It prompts for the test migration password once for constraint, seed, and fixture setup checks. Synthetic adversarial rows use isolated transactions or deterministic cleanup in `mallverse_test` so the test database remains isolated from development.
+Expect revision `0002_customer_auth (head)`. The test command uses the test application settings for API and access checks. The schema and seed fixtures prompt for the test migration password. Synthetic adversarial rows use isolated transactions or deterministic cleanup in `mallverse_test` so the test database remains isolated from development.
 
 ## Apply to development after test verification
 
@@ -47,7 +48,7 @@ Expect revision `0001_catalogue (head)`. The test command uses the test applicat
 .venv/bin/python -m alembic -x target=development current
 ```
 
-These commands prompt for `mallverse_dev_migrator`. The migration grants the matching application role SELECT on the nine catalogue tables. Alembic's version table stays migration-role-only. Readiness checks catalogue presence and the application grants. Use `alembic current` to inspect the exact revision.
+These commands prompt for `mallverse_dev_migrator`. The application role retains SELECT on the nine catalogue tables. The new migration grants SELECT and column-limited inserts on the two authentication tables, plus UPDATE on the session revocation timestamp. Alembic's version table stays migration-role-only. Readiness checks catalogue presence and the application grants. Use `alembic current` to inspect the exact revision.
 
 The application and migration commands use the existing MallVerse loopback server on port 55432. If it is stopped, start the existing cluster from the repository root:
 
@@ -56,7 +57,7 @@ MV_PGBIN="$(/opt/homebrew/bin/brew --prefix postgresql@17)/bin"
 "$MV_PGBIN/pg_ctl" -D "$PWD/backend/.pgdata" -l "$PWD/backend/.pgdata/server.log" -w start
 ```
 
-If you are ready for Phase 12.1C, seed the explicit demonstration catalogue into `mallverse_test` first, then run integration tests, and finally seed `mallverse_dev`.
+Authentication requires no catalogue seed. Revision `0002_customer_auth` adds two tables and their indexes without rewriting catalogue data. The downgrade takes an exclusive lock and refuses to drop populated authentication tables. For an application rollback with live accounts, retain the additive schema and plan a forward migration.
 
 ## Demonstration catalogue & read-only APIs (Phase 12.1C)
 
@@ -80,3 +81,26 @@ Runtime application roles (`mallverse_dev_app`, `mallverse_test_app`) stay `SELE
 ```
 
 Re-running `app.catalogue.seed` preserves existing prices, stock/reserved inventory counts, and manually updated publication statuses without creating duplicate rows or media records. Integration tests isolate synthetic records to `mallverse_test` and validate schema, constraints, role restrictions (`42501`), and API behavior cleanly.
+
+## Customer authentication · Phase 13.4B.1
+
+| Method | Route | Contract |
+| --- | --- | --- |
+| POST | `/api/v1/auth/register` | JSON fields `email` and `password`. Both new and duplicate valid requests return 204 without signing in. |
+| POST | `/api/v1/auth/login` | Same fields. Success returns `id` and `email`, rotates any presented session and sets a host-only HttpOnly cookie. Invalid credentials return 401. |
+| GET | `/api/v1/auth/me` | Returns the current customer's ID and email or 401. The cookie determines identity. |
+| POST | `/api/v1/auth/logout` | Revokes the presented session and expires the cookie. Returns 204 even without a session. |
+
+All POSTs require an exact allowed `Origin` and `X-MallVerse-CSRF: 1`. This fixed marker makes cross-origin browser writes require a successful preflight. The server also checks the origin on the request itself. Login and registration require `application/json` and a known body length up to 8192 bytes. Never put credentials in URLs. Use browser-managed cookies with credentials included. Keep the browser and API on the same site for SameSite=Lax. Use the same loopback hostname for both locally. Defaults allow the two Vite origins in `.env.example`. Set `AUTH_ORIGINS` to a comma-separated list of exact origins to change them.
+
+Email identity uses trimmed lowercase ASCII addresses and IDNA domains. SMTPUTF8 local parts are unsupported. Address ownership is **unverified**. Avoid relying on email for identity proof or recovery. Passwords use NFC normalization, a 15–128 character registration policy, basic common-pattern and account-specific checks, and Argon2id with 64 MiB, three iterations and one lane. No password or raw session value belongs in logs. The cookie contains a random 32-byte opaque value encoded as base64url. PostgreSQL stores its SHA-256 digest. Sessions have an absolute lifetime of 12 hours by default. `SESSION_SECONDS` accepts 300 through 86400. Signing in again revokes the presented session atomically with issuing the next one. Other devices remain independent.
+
+The process limits login and registration together to 30 attempts per client address per minute, plus five per normalized email per operation per minute. Up to 4096 active keys and two simultaneous Argon2 operations are allowed per process. Limits return 429 with a Retry-After header. Limits reset on restart. Before multi-worker deployment, enforce shared limits at a trusted gateway or shared store. Configure forwarding only from a trusted proxy that replaces client-provided forwarding headers.
+
+### Production preparation
+
+The separate factory `app.main:create_production_app` loads ignored `.env.production` with `APP_ENV=production`, `DB_NAME=mallverse_prod`, `DB_USER=mallverse_prod_app`, a private runtime password, the same loopback PostgreSQL host and port, and explicit HTTPS `AUTH_ORIGINS`. The corresponding schema owner is `mallverse_prod_migrator`. Provision roles, database, schema ownership and runtime schema USAGE separately. The production migration target is `-x target=production`. Verify migrations in test before any rollout. Catalogue readiness alone does not check the auth revision.
+
+Production auth requires HTTPS as seen by ASGI and uses a Secure `__Host-` cookie with path `/`. Terminate TLS at a trusted boundary. Keep access logs off or redact query strings, request bodies, cookie headers and database parameters throughout the deployment. Validate TLS, proxy forwarding, browser origins, request size limits and Argon2 capacity before launch. Arrange privileged periodic cleanup of expired and revoked sessions and a maintained compromised-password blocklist. This phase includes neither a cleanup worker nor an external breach check.
+
+Security references include [OWASP password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), [OWASP CSRF prevention for APIs](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html), [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) and [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html).

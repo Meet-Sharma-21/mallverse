@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "MallVerse catalogue backend"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "argon2-cffi==25.1.0",
+    "email-validator==2.4.0",
     "fastapi==0.168.3",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",

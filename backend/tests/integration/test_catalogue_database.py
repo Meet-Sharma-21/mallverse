@@ -34,7 +34,7 @@ def migrator():
 
 def test_runtime_schema_and_ready(runtime):
     inspector = inspect(runtime)
-    assert set(inspector.get_table_names(schema=SCHEMA)) == {*CATALOGUE_TABLES, "alembic_version"}
+    assert set(inspector.get_table_names(schema=SCHEMA)) == {*CATALOGUE_TABLES, "alembic_version", "customers", "customer_sessions"}
     for table in Base.metadata.sorted_tables:
         reflected = inspector.get_columns(table.name, schema=SCHEMA)
         assert {column["name"] for column in reflected} == set(table.columns.keys())
@@ -85,7 +85,7 @@ def test_application_role_denies_writes_and_migration_metadata(runtime, operatio
 def test_revision_and_database_constraints(migrator):
     with migrator.begin() as transaction:
         try:
-            assert migrator.scalar(text("SELECT version_num FROM mallverse.alembic_version")) == "0001_catalogue"
+            assert migrator.scalar(text("SELECT version_num FROM mallverse.alembic_version")) == "0002_customer_auth"
             token = uuid4().hex
 
             def insert(model, **values):

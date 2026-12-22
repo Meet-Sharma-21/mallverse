@@ -9,6 +9,8 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from app.api.v1.router import router
+from app.auth.browser import AuthCORS, auth_path, check_browser
+from app.auth.security import AuthGuard
 from app.config import Settings, load_settings
 from app.db import create_runtime_engine, create_session_factory
 from app.errors import ProblemError, problem
@@ -21,6 +23,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.auth = AuthGuard()
         engine = create_runtime_engine(resolved)
         app.state.engine = engine
         app.state.sessions = create_session_factory(engine)
@@ -35,8 +38,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def request_id(request: Request, call_next):
         request.state.request_id = uuid4().hex
+        auth = auth_path(request.scope)
         try:
+            if auth:
+                check_browser(request)
             response = await call_next(request)
+        except ProblemError as exc:
+            response = problem(request, exc.status, exc.code, title=exc.title, headers=exc.headers)
         except Exception as exc:
             # Exception messages may contain SQL or connection details.
             logger.error(
@@ -44,6 +52,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 request.state.request_id, type(exc).__name__,
             )
             response = problem(request, 500, "internal_error")
+        if auth:
+            response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request.state.request_id
         return response
 
@@ -71,5 +81,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def invalid_request(request: Request, _exc: RequestValidationError):
         return problem(request, 422, "invalid_request")
 
+    app.add_middleware(
+        AuthCORS, allow_origins=resolved.browser_origins, allow_credentials=True,
+        allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-MallVerse-CSRF"],
+    )
     app.include_router(router)
     return app
+
+
+def create_production_app() -> FastAPI:
+    return create_app(load_settings("production"))

@@ -35,7 +35,7 @@ from app.catalogue.seed_data import (
 from app.config import SCHEMA, ConfigurationError, Environment
 from app.migration_access import migration_connection
 
-EXPECTED_SCHEMA_REVISION = "0001_catalogue"
+EXPECTED_SCHEMA_REVISION = "0002_customer_auth"
 # Deterministic signed 64-bit integer locking concurrent catalogue seed executions.
 SEED_ADVISORY_LOCK_KEY = 5572769516836245827
 PREVIEW_ASSET_PREFIX = "__premium-preview/"
