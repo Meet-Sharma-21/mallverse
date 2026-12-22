@@ -5,6 +5,7 @@ namespace App\Http;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use PDOException;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
@@ -19,6 +20,14 @@ final class ApiProblem
 
         if ($error instanceof ValidationException) {
             return self::response($request, 422, 'invalid_request', 'Unprocessable Content');
+        }
+
+        if ($error instanceof PDOException) {
+            $state = (string) ($error->errorInfo[0] ?? $error->getCode());
+            if (str_starts_with($state, '08') || in_array($state, ['57P01', '57P02', '57P03', '53300'], true)
+                || str_contains($error->getMessage(), 'SQLSTATE[08')) {
+                return self::response($request, 503, 'service_not_ready', 'Catalogue service is not ready.');
+            }
         }
 
         if ($error instanceof HttpExceptionInterface) {

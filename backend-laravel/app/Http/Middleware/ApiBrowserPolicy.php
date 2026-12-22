@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Http\ApiProblem;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 
@@ -13,8 +14,12 @@ final class ApiBrowserPolicy
     public function handle(Request $request, Closure $next): Response
     {
         // Laravel implicitly handles HEAD, OPTIONS and method overrides on GET routes.
-        if ($request->is('api/v1/health/live', 'api/v1/health/ready') && $request->getRealMethod() !== 'GET') {
-            throw new MethodNotAllowedHttpException(['GET']);
+        if ($request->getRealMethod() !== 'GET' && $request->is('api/v1/health/*', 'api/v1/malls', 'api/v1/malls/*')) {
+            foreach (Route::getRoutes()->getRoutesByMethod()['GET'] as $route) {
+                if ($route->matches($request, includingMethod: false)) {
+                    throw new MethodNotAllowedHttpException(['GET']);
+                }
+            }
         }
 
         if (! $request->is('api/v1/auth/*')) {
