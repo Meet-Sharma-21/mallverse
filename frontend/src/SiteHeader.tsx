@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Account } from './account/Account'
+import type { Overlay } from './customerOverlay'
 import { ShoppingButton } from './shopping/ShoppingButton'
 import './siteHeader.css'
 
@@ -7,13 +9,13 @@ export type HeaderControls = {
   settings: HTMLDivElement | null
 }
 
-export function SiteHeader({ shopping, journal, discovering, onShop, onSearch, onBag, onMenu, onSettings, children }: {
+export function SiteHeader({ shopping, journal, discovering, onShop, onSearch, onOverlay, onMenu, onSettings, children }: {
   shopping: boolean
   journal: boolean
   discovering: boolean
   onShop: () => void
   onSearch: () => void
-  onBag: (open: boolean) => void
+  onOverlay: (overlay: Overlay) => void
   onMenu: (open: boolean) => void
   onSettings: (slot: HTMLDivElement | null) => void
   children: ReactNode
@@ -62,7 +64,8 @@ export function SiteHeader({ shopping, journal, discovering, onShop, onSearch, o
             <circle cx="10" cy="10" r="7.25" /><path d="m15.3 15.3 6 6" />
           </svg>
         </button>
-        <ShoppingButton onOpen={onBag} onShop={onShop} />
+        <Account onOverlay={onOverlay} />
+        <ShoppingButton onOpen={open => onOverlay(open ? 'bag' : null)} onShop={onShop} />
         <button type="button" className="site-menu-trigger" aria-haspopup="dialog" aria-label="Menu"
           onClick={() => { panel.current?.showModal(); onMenu(true) }}>
           <span>Menu</span>

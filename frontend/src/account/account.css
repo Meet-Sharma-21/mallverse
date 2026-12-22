@@ -1,0 +1,167 @@
+.account-trigger span {
+  width: 1.9rem;
+  border: 1px solid #e8c99ca6;
+  border-radius: 50%;
+  color: var(--champagne);
+  background: #e8c99c12;
+  font: 1.1rem/1.8rem Georgia, serif;
+}
+html:has(.account-panel[open]) { overflow: hidden; }
+.account-panel {
+  --gold: #e8c99c;
+  --rule: 1px solid #f3d7ad42;
+  width: min(54rem, 93vw);
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: var(--rule);
+  border-radius: 0.6rem;
+  background: #191a1b;
+  color: #fff9ee;
+  box-shadow: 0 2rem 7rem #06070985;
+  font: 400 1rem/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+.account-panel::backdrop { background: #07090bb0; }
+.account-spread { display: grid; grid-template-columns: 41% 1fr; min-height: 33rem; }
+.account-picture {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2.75rem 0 2rem;
+  overflow: hidden;
+  background: #272420;
+}
+.account-picture img, .account-picture::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 69% center;
+  z-index: -1;
+}
+.account-picture::after {
+  content: "";
+  background: linear-gradient(180deg, #100f10cc, #1615140a 42%, #16151411 67%, #0f1010da);
+}
+.account-picture span { font: 400 2.05rem Georgia, serif; letter-spacing: -0.045em; }
+.account-picture small, .account-kicker {
+  font-size: 0.69rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+}
+.account-kicker { color: var(--gold); }
+.account-content { align-self: center; min-width: 0; padding: 4.25rem clamp(2rem, 4.5vw, 4rem) 3.5rem; }
+.account-panel button {
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  color: var(--gold);
+}
+.account-panel button:disabled { cursor: wait; opacity: 0.75; }
+.account-panel button:hover { color: white; }
+.account-panel button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.account-panel .account-close {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.75rem;
+  width: 44px;
+  color: #eee7d9;
+  font: 300 1.75rem Arial, sans-serif;
+}
+.account-content h2 {
+  margin: 0.8rem 0 2rem;
+  font: 400 clamp(2.25rem, 4vw, 3.25rem)/1.05 Georgia, serif;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+  outline: none;
+}
+.account-content label, .account-identity span { display: block; color: #e1d9cb; font-size: 0.9rem; }
+.account-content input {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  border-bottom: 1px solid #928573;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  caret-color: var(--gold);
+  outline: none;
+}
+.account-content input:focus { border-color: var(--gold); box-shadow: 0 1px var(--gold); }
+.account-content label + input { margin-bottom: 1.4rem; }
+.account-password { position: relative; }
+.account-password input { padding-right: 3rem; }
+.account-password button { position: absolute; right: 0; bottom: 0; width: 44px; display: grid; place-items: center; }
+.account-content p, .account-message:not(:empty) { font-size: 0.925rem; line-height: 1.5; color: #d6d1c8; margin: 1rem 0 0; }
+.account-content [role="status"], .account-message:not(:empty) { margin: -0.7rem 0 1.4rem; color: #f6d39d; }
+.account-message:not(:empty) { color: #ffbca7; }
+.password-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: #b0b0b0;
+  font-size: 0.825rem;
+}
+.password-checks li { display: flex; align-items: center; gap: 0.35rem; }
+.password-checks[data-has-password="true"] li[data-met="true"] { color: #4ade80; }
+.password-checks[data-has-password="true"] li[data-met="false"] { color: #f87171; }
+.password-checks [aria-hidden] { width: 1em; text-align: center; font-weight: 600; }
+.password-accessible { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+#password-help p { margin-top: 0.8rem; font-size: 0.875rem; min-height: 3em; }
+.account-content .account-primary {
+  width: 100%;
+  margin-top: 1.85rem;
+  border-radius: 2rem;
+  min-height: 50px;
+  background: linear-gradient(108deg, #dfbb86, #f6dfba 56%, #e2bd8b);
+  color: #281f16;
+  font-weight: 600;
+}
+.account-content .account-primary:hover { color: #170f08; filter: brightness(1.08); }
+.account-content .account-switch { margin: 0.65rem 0 -0.5rem; text-align: center; }
+.account-switch button { text-decoration: underline; text-underline-offset: 4px; }
+.account-identity { padding: 1.3rem 0; border-block: var(--rule); }
+.account-identity strong { display: block; margin-block: 0.3rem; font-size: 1.2rem; font-weight: 400; overflow-wrap: anywhere; }
+.account-identity span:last-child { color: var(--gold); }
+@media (max-width: 44rem) {
+  .account-panel { width: min(26rem, 93vw); }
+  .account-spread { grid-template-columns: 1fr; min-height: 0; }
+  .account-picture { height: clamp(5rem, 15svh, 9rem); justify-content: center; padding: 0; }
+  .account-picture img { object-position: center 36%; }
+  .account-picture::after { background: #100f1080; }
+  .account-picture span { font-size: 1.75rem; }
+  .account-picture small { display: none; }
+  .account-content { padding: 2rem clamp(1.25rem, 6vw, 2.2rem); }
+  .account-content h2 { margin-bottom: 1.6rem; }
+  .account-panel .account-close { top: 0.35rem; right: 0.35rem; }
+}
+@media (max-height: 34rem) {
+  .account-spread { min-height: 0; }
+  .account-content { padding-block: 2rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .account-panel[open] { animation: account-enter 340ms cubic-bezier(.22,.75,.2,1); }
+  .account-panel[open]::backdrop { animation: account-veil 300ms ease-out; }
+  .account-picture img { animation: account-reveal 1100ms cubic-bezier(.22,.75,.2,1); }
+  .password-checks li { transition: color 150ms ease; }
+  .account-primary { transition: filter 180ms ease; }
+  @keyframes account-enter { from { opacity: 0; transform: translateY(12px); } }
+  @keyframes account-veil { from { opacity: 0; } }
+  @keyframes account-reveal { from { transform: scale(1.06); } }
+}

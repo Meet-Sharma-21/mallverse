@@ -6,7 +6,8 @@ import { approvedModelMedia } from '../commerce/productPresentation.ts'
 import { getProductStudioImage } from '../commerce/studioImages.ts'
 import { productCatalogue } from '../products/catalog.ts'
 import { guestKey, inspect, money, priceChanged, subtotal, type Item, type Line, type List } from './shopping.ts'
-import { shopping, ShoppingOpen, useShopping } from './useShopping.ts'
+import { CustomerOverlay } from '../customerOverlay'
+import { shopping, useShopping } from './useShopping.ts'
 import './shopping.css'
 
 function BagIcon() {
@@ -68,7 +69,7 @@ export function ShoppingButton({ onOpen, onShop }: { onOpen: (open: boolean) => 
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const pointer = useRef(false)
-  const visible = useContext(ShoppingOpen)
+  const visible = useContext(CustomerOverlay) === 'bag'
   const [list, setList] = useState<List>('bag')
   const [message, announce] = useState('')
   const { guest, reviews, warning } = useShopping()

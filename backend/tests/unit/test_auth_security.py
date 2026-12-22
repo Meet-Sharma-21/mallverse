@@ -81,10 +81,30 @@ def test_validation_and_logs_do_not_echo_credentials(browser, caplog):
 
 
 def test_idna_case_and_passphrase_normalization():
-    data = Credentials(email="  Example@bücher.de ", password="cafe\u0301 with plenty of space ")
+    data = Credentials(email="  Example@bücher.de ", password="Cafe\u0301 with plenty of space7! ")
     assert data.email == "example@xn--bcher-kva.de"
-    assert data.password.get_secret_value() == "café with plenty of space "
+    assert data.password.get_secret_value() == "Café with plenty of space7! "
     data.check_strength()
+
+
+@pytest.mark.parametrize("password", ["Breeze7!", "Étoile٣_", "Aa2" + "🌙" * 125])
+def test_registration_accepts_boundaries_and_unicode(password):
+    Credentials(email="sample@example.com", password=password).check_strength()
+
+
+@pytest.mark.parametrize("password", [
+    "Breez7!", "breeze7!", "BREEZE7!", "Breezes!", "Breeze 7", "Breeze7", "Breeze7\u0301",
+    "Password1!", "Aa1!Aa1!", "Sample99!", "MallVerse123!", "E\u0301toil3!",
+])
+def test_registration_rejects_missing_requirements_and_weak_patterns(password):
+    with pytest.raises(ProblemError) as error:
+        Credentials(email="sample@example.com", password=password).check_strength()
+    assert error.value.code == "weak_password"
+
+
+def test_registration_rejects_over_limit():
+    with pytest.raises(ValidationError):
+        Credentials(email="sample@example.com", password="Aa2" + "🌙" * 126)
 
 
 def test_production_requires_deliberate_https_origins():

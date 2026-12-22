@@ -40,14 +40,21 @@ class Credentials(BaseModel):
 
     def check_strength(self) -> None:
         password = self.password.get_secret_value()
+        categories = {unicodedata.category(c) for c in password}
+        if (not 8 <= len(password) <= 128 or not {"Lu", "Ll", "Nd"} <= categories or
+                not any(category[0] in {"P", "S"} for category in categories)):
+            raise ProblemError(
+                422, "weak_password",
+                "Use 8–128 characters with uppercase and lowercase letters, a digit and a symbol.",
+            )
         compact = "".join(c for c in password.casefold() if c.isalnum())
         local = self.email.partition("@")[0]
-        if (len(password.strip()) < 15 or len(set(password.strip())) < 4 or
+        if (len(set(password.strip())) < 4 or
                 re.fullmatch(r"(.{1,16})\1+", password.strip().casefold()) or
                 self.email in password.casefold() or (len(local) >= 5 and local in password.casefold()) or
                 re.fullmatch(r"(?:password|letmein|mallverse|qwerty|welcome|admin|iloveyou|1234567890?)+[0-9]*", compact) or
                 compact in {"abcdefghijklmnopqrstuvwxyz", "qwertyuiopasdfghjkl", "correcthorsebatterystaple"}):
-            raise ProblemError(422, "weak_password", "Use a longer, less predictable passphrase of 15–128 characters.")
+            raise ProblemError(422, "weak_password", "Avoid common patterns, repeated sequences and your email address.")
 
 
 def token_digest(token: str) -> bytes:

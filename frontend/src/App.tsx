@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ShoppingOpen } from './shopping/useShopping'
+import { CustomerOverlay, type Overlay } from './customerOverlay'
 import { SiteHeader } from './SiteHeader'
 import { SiteFooter } from './SiteFooter'
 import { sitePage, type SitePage } from './editorial/routes'
@@ -57,7 +57,7 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
   menuOpen: boolean
   onMenu: (open: boolean) => void
 }) {
-  const [bagOpen, setBagOpen] = useState(false)
+  const [overlay, setOverlay] = useState<Overlay>(null)
   const [settings, setSettings] = useState<HTMLDivElement | null>(null)
   const [searchRequest, requestSearch] = useState(0)
   const immersive = !page && (!view || view === 'explore' || view === 'discover')
@@ -144,9 +144,9 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
 
   const openShop = () => { requestSearch(0); resetShop() }
 
-  return <ShoppingOpen value={bagOpen}>
+  return <CustomerOverlay value={overlay}>
     <SiteHeader journal={page?.section === 'blog'} shopping={view === 'catalogue'} discovering={view === 'discover'}
-      onBag={setBagOpen} onMenu={onMenu} onSettings={setSettings} onShop={openShop} onSearch={() => {
+      onOverlay={setOverlay} onMenu={onMenu} onSettings={setSettings} onShop={openShop} onSearch={() => {
         if (!browsing) resetShop()
         location.hash = 'catalogue'
         requestSearch(value => value + 1)
@@ -167,7 +167,7 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
         <Editorial key={page.section + '/' + page.slug} page={page} onShop={openShop} />
       </Suspense>
     ) : immersive ? (
-      <Arrival exploring={!!view} discovering={view === 'discover'} products={collection} menuOpen={menuOpen || bagOpen} settings={settings} />
+      <Arrival exploring={!!view} discovering={view === 'discover'} products={collection} menuOpen={menuOpen || !!overlay} settings={settings} />
     ) : (
     <div className={browsing ? 'showcase boutique' : 'showcase'}>
       <main>
@@ -230,7 +230,7 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
     </div>
     )}
     {(page || view === 'catalogue' || view === 'product') && <SiteFooter onShop={openShop} />}
-  </ShoppingOpen>
+  </CustomerOverlay>
 }
 
 export default function App() {

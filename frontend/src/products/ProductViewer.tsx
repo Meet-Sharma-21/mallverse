@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useContext, useEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { ShoppingOpen } from '../shopping/useShopping'
+import { CustomerOverlay } from '../customerOverlay'
 import { ProductDetailsPanel } from '../commerce/ProductDetailsPanel.tsx'
 import { descriptorIdentity, type DefaultSkuCandidate } from '../commerce/productDetail.ts'
 import type { InspectionProps } from './ProductScene'
@@ -85,7 +85,7 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
   const [hovering, setHovering] = useState(false)
   const [reset, setReset] = useState(0)
   const [rotating, setRotating] = useState(false)
-  const bagOpen = useContext(ShoppingOpen)
+  const overlay = useContext(CustomerOverlay)
   const gesture = useRef({ x: 0, y: 0, dragging: false })
   const inspectButton = useRef<HTMLButtonElement>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
@@ -186,10 +186,10 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
           <Suspense fallback={null}>
             {renderScene ? (
               <EmbeddedScene render={renderScene} options={{
-                product, mode, reset, active, rotating: rotating && !reducedMotion && !bagOpen, reducedMotion, onReady, onInteract: stopRotation,
+                product, mode, reset, active, rotating: rotating && !reducedMotion && !overlay, reducedMotion, onReady, onInteract: stopRotation,
                 onSelect: selectModel, onHover: setHovering, onTransitionEnd,
               }} />
-            ) : <ProductScene product={product} mode={mode} reset={reset} rotating={rotating && !reducedMotion && !bagOpen}
+            ) : <ProductScene product={product} mode={mode} reset={reset} rotating={rotating && !reducedMotion && !overlay}
               reducedMotion={reducedMotion} onReady={onReady} onInteract={stopRotation}
               onSelect={selectModel} onHover={setHovering} onTransitionEnd={onTransitionEnd} />}
           </Suspense>
@@ -210,7 +210,7 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
                   onClick={() => { stopRotation(); setReset(value => value + 1) }}>
                   Reset Camera
                 </button>
-                <button disabled={!ready || sceneFailed || mode !== 'inspection' || reducedMotion} aria-pressed={rotating && !reducedMotion && !bagOpen}
+                <button disabled={!ready || sceneFailed || mode !== 'inspection' || reducedMotion} aria-pressed={rotating && !reducedMotion && !overlay}
                   title={reducedMotion ? 'Disabled by your reduced-motion preference' : undefined}
                   onClick={() => setRotating(value => !value)}>Auto-rotate</button>
                 {!onReturnToShowroom && !onExitGallery && <button ref={exitButton} className="product-primary"

@@ -20,7 +20,7 @@ HEADERS = {"Origin": "http://localhost:5173", "X-MallVerse-CSRF": "1"}
 
 
 def credentials():
-    return {"email": f"test-{uuid4().hex}@example.com", "password": secrets.token_urlsafe(28)}
+    return {"email": f"test-{uuid4().hex}@example.com", "password": secrets.token_urlsafe(28) + "Aa1!"}
 
 
 @pytest.fixture
@@ -39,12 +39,24 @@ def customer_api():
                 transaction.rollback()
 
 
+def test_legacy_password_works_only_for_login(customer_api):
+    client, db, cookie = customer_api
+    data = credentials() | {"password": "a legacy passphrase with spaces"}
+    assert client.post(BASE + "register", json=data).status_code == 422
+    db.execute(insert(Customer).values(
+        email=data["email"], password_hash=client.app.state.auth.hasher.hash(data["password"]),
+    ))
+    response = client.post(BASE + "login", json=data)
+    assert response.status_code == 200
+    assert cookie in response.cookies
+
+
 def test_registration_duplicate_login_and_redaction(customer_api, caplog):
     client, db, cookie = customer_api
     data = credentials()
     first = client.post(BASE + "register", json=data)
     duplicate = client.post(BASE + "register", json={
-        "email": "  " + data["email"].upper() + " ", "password": secrets.token_urlsafe(30),
+        "email": "  " + data["email"].upper() + " ", "password": secrets.token_urlsafe(30) + "Aa1!",
     })
     for result in (first, duplicate):
         assert result.status_code == 204
