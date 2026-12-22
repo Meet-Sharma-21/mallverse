@@ -1,3 +1,5 @@
+import { requestApi } from '../api/transport.ts'
+
 type Identity = Readonly<{ id: string; email: string }>
 type Credentials = { email: string; password: string }
 type Action = 'login' | 'register' | 'logout'
@@ -17,7 +19,7 @@ async function request(fetcher: typeof fetch, route: Action | 'me', credentials?
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 10000)
   try {
-    const response = await fetcher('/api/v1/auth/' + route, {
+    const response = await requestApi(fetcher, '/api/v1/auth/' + route, {
       method: route === 'me' ? 'GET' : 'POST',
       credentials: 'include',
       redirect: 'error',

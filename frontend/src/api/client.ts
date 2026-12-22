@@ -1,3 +1,4 @@
+import { requestApi } from './transport.ts'
 import { ApiError, type ApiRequestOptions } from './types.ts'
 import { isProblemDetails, type ValidationContext } from './validators.ts'
 
@@ -243,7 +244,7 @@ export function createApiClient(config?: ApiClientConfig): ApiClient {
 
   async function fetchValidated<T>(requestPath: string, validate: ResponseValidator<T>, signal: AbortSignal) {
     try {
-      const response = await fetcher(requestPath, {
+      const response = await requestApi(fetcher, requestPath, {
         method: 'GET',
         headers: { Accept: 'application/json, application/problem+json' },
         credentials: 'same-origin',
