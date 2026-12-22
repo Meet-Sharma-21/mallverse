@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { SiteHeader } from './SiteHeader'
+import { SiteFooter } from './SiteFooter'
+import { sitePage, type SitePage } from './editorial/routes'
 import Arrival from './home/Arrival'
 import type { ProductSummary } from './api/index.ts'
 import { CommerceProvider } from './commerce/CommerceContext'
@@ -14,6 +16,7 @@ import { productCatalogue } from './products/catalog'
 import { premiumPreviewMode, previewProduct } from './products/premiumPreview'
 import './App.css'
 
+const Editorial = lazy(() => import('./editorial/Editorial'))
 const CatalogueView = lazy(() => import('./commerce/CatalogueView').then(module => ({ default: module.CatalogueView })))
 const NexTechShowroom = lazy(() => import('./world/nextech/NexTechShowroom'))
 const MallExterior = lazy(() => import('./world/exterior/MallExterior'))
@@ -31,13 +34,8 @@ const experiences = [
 ] as const
 type Experience = typeof experiences[number][0]
 
-function currentView() {
-  if (location.hash.startsWith('#product/')) return 'product'
-  return experiences.find(([id]) => location.hash === '#' + id)?.[0]
-}
-
-function currentProductId() {
-  return location.hash.startsWith('#product/') ? location.hash.slice('#product/'.length) : undefined
+function currentHash() {
+  return location.hash
 }
 
 function subscribeToNavigation(update: () => void) {
@@ -51,7 +49,8 @@ type CatalogueEntry = Readonly<{
   defaultSkuMeta?: DefaultSkuCandidate
 }>
 
-function AppContent({ view, initialProductId, menuOpen, onMenu }: {
+function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
+  page?: SitePage
   view?: Experience
   initialProductId?: string
   menuOpen: boolean
@@ -59,11 +58,11 @@ function AppContent({ view, initialProductId, menuOpen, onMenu }: {
 }) {
   const [settings, setSettings] = useState<HTMLDivElement | null>(null)
   const [searchRequest, requestSearch] = useState(0)
-  const immersive = !view || view === 'explore' || view === 'discover'
+  const immersive = !page && (!view || view === 'explore' || view === 'discover')
   // The experience hashes are routes, so the browser has no anchor to scroll to.
   useLayoutEffect(() => {
-    if (!immersive) window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [view, immersive])
+    if (!immersive && !page) window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [view, immersive, page])
   const { getProductView } = useCommerce()
   const activeProduct = useMemo(
     () => (initialProductId ? productCatalogue.find(item => item.id === initialProductId) : undefined) ?? featuredProduct,
@@ -141,14 +140,19 @@ function AppContent({ view, initialProductId, menuOpen, onMenu }: {
     if (browsing) window.scrollTo({ top: 0, behavior: 'instant' })
   }
 
+  const openShop = () => { requestSearch(0); resetShop() }
+
   return <>
-    <SiteHeader shopping={view === 'catalogue'} discovering={view === 'discover'}
-      onMenu={onMenu} onSettings={setSettings} onShop={() => { requestSearch(0); resetShop() }} onSearch={() => {
+    <SiteHeader journal={page?.section === 'blog'} shopping={view === 'catalogue'} discovering={view === 'discover'}
+      onMenu={onMenu} onSettings={setSettings} onShop={openShop} onSearch={() => {
         if (!browsing) resetShop()
         location.hash = 'catalogue'
         requestSearch(value => value + 1)
       }}>
       {directory}
+      <a href="#about">About MallVerse</a>
+      <a href="#help">Help Centre</a>
+      <a href="#contact">Contact</a>
       <details>
         <summary>Destinations</summary>
         {experiences.map(([id, label]) => id !== 'catalogue' && id !== 'discover' && id !== view &&
@@ -156,7 +160,11 @@ function AppContent({ view, initialProductId, menuOpen, onMenu }: {
       </details>
       {isPreview && (immersive || view === 'showroom' || view === 'product' || catalogueModel) && previewSelector}
     </SiteHeader>
-    {immersive ? (
+    {page ? (
+      <Suspense fallback={<main className="showcase" aria-busy="true" />}>
+        <Editorial key={page.section + '/' + page.slug} page={page} onShop={openShop} />
+      </Suspense>
+    ) : immersive ? (
       <Arrival exploring={!!view} discovering={view === 'discover'} products={collection} menuOpen={menuOpen} settings={settings} />
     ) : (
     <div className={browsing ? 'showcase boutique' : 'showcase'}>
@@ -219,16 +227,19 @@ function AppContent({ view, initialProductId, menuOpen, onMenu }: {
       </main>
     </div>
     )}
+    {(page || view === 'catalogue' || view === 'product') && <SiteFooter onShop={openShop} />}
   </>
 }
 
 export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const view = useSyncExternalStore(subscribeToNavigation, currentView)
-  const productId = useSyncExternalStore(subscribeToNavigation, currentProductId)
+  const hash = useSyncExternalStore(subscribeToNavigation, currentHash)
+  const page = sitePage(hash)
+  const productId = hash.startsWith('#product/') ? hash.slice('#product/'.length) : undefined
+  const view = productId !== undefined ? 'product' : experiences.find(([id]) => hash === '#' + id)?.[0]
   return (
     <CommerceProvider enabled={!!view || menuOpen} knownDescriptors={productCatalogue}>
-      <AppContent menuOpen={menuOpen} onMenu={setMenuOpen} view={view} initialProductId={productId} />
+      <AppContent page={page} menuOpen={menuOpen} onMenu={setMenuOpen} view={view} initialProductId={productId} />
     </CommerceProvider>
   )
 }

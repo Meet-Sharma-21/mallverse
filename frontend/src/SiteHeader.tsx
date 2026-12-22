@@ -6,8 +6,9 @@ export type HeaderControls = {
   settings: HTMLDivElement | null
 }
 
-export function SiteHeader({ shopping, discovering, onShop, onSearch, onMenu, onSettings, children }: {
+export function SiteHeader({ shopping, journal, discovering, onShop, onSearch, onMenu, onSettings, children }: {
   shopping: boolean
+  journal: boolean
   discovering: boolean
   onShop: () => void
   onSearch: () => void
@@ -47,11 +48,10 @@ export function SiteHeader({ shopping, discovering, onShop, onSearch, onMenu, on
             <path d="M4 16 16 4M5 4h11v11" />
           </svg>
         </a>
+        <a href="#blog" aria-current={journal ? 'page' : undefined}>Blog</a>
       </nav>
       <a className="site-wordmark" href="#" aria-label="MallVerse home">
-        <svg aria-hidden="true" width="40" height="34" viewBox="0 0 44 36" fill="none" stroke="currentColor" strokeWidth="1.65">
-          <path d="M2 32 10 4l12 21L34 4l8 28M9 32l4-14 9 15 9-15 4 14" />
-        </svg>
+        <Monogram />
         <span>MallVerse</span>
       </a>
       <div className="site-tools">
@@ -81,5 +81,13 @@ export function SiteHeader({ shopping, discovering, onShop, onSearch, onMenu, on
         </div>
       </dialog>
     </header>
+  )
+}
+
+export function Monogram() {
+  return (
+    <svg aria-hidden="true" width="40" height="34" viewBox="0 0 44 36" fill="none" stroke="currentColor" strokeWidth="1.65">
+      <path d="M2 32 10 4l12 21L34 4l8 28M9 32l4-14 9 15 9-15 4 14" />
+    </svg>
   )
 }
