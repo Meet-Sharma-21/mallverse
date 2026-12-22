@@ -103,9 +103,18 @@ export function CommerceProvider({
   }, [refresh])
 
   useEffect(() => {
-    if (!enabled) return
     const onOffline = () => refresh.setOnline(false)
     const onOnline = () => refresh.setOnline(true)
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    if (!enabled) return
     const handleRefresh = (event: 'refresh' | 'offline') => {
       if (event === 'refresh') {
         setState(beginCommerceLoad)
@@ -119,14 +128,10 @@ export function CommerceProvider({
       }
     }
     const unsubscribe = refresh.subscribe(handleRefresh)
-    window.addEventListener('offline', onOffline)
-    window.addEventListener('online', onOnline)
     if (refresh.isOnline()) dispatchLoad()
     else handleRefresh('offline')
     return () => {
       unsubscribe()
-      window.removeEventListener('offline', onOffline)
-      window.removeEventListener('online', onOnline)
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
     }

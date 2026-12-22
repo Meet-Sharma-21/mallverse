@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { VariantSummary } from '../api/index.ts'
 import { productCatalogue } from '../products/catalog'
 import type { ProductDefinition } from '../products/types.ts'
@@ -17,6 +17,8 @@ import {
   type ProductIdentity,
 } from './productDetail.ts'
 import { useCommerce } from './useCommerce.ts'
+import { ProductActions } from '../shopping/ProductActions'
+import { shopping } from '../shopping/useShopping.ts'
 import './productDetails.css'
 
 type Props = Readonly<{
@@ -44,49 +46,8 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
   const [mountedEpoch] = useState(() => refresh.epoch())
   const request = useRef<ReturnType<typeof createProductDetailLoader> | null>(null)
   const selectorId = useId()
-
-  useEffect(() => {
-    if (!enabled) return
-    const loader = createProductDetailLoader({ mall, store, code }, next => {
-      setState(next)
-      if (next.status === 'ready' && next.detail) {
-        const { variants } = next.detail
-        setSelectedSku(sku => retainSelectedSku(variants, sku))
-      }
-    })
-    request.current = loader
-    const unsubscribe = refresh.subscribe(event => {
-      loader.cancel()
-      if (event === 'offline') loader.markOffline()
-      else void loader.load()
-    })
-    if (refresh.isOnline()) void loader.load()
-    else loader.markOffline()
-
-    return () => {
-      request.current = null
-      loader.cancel()
-      unsubscribe()
-    }
-  }, [enabled, mall, store, code, refresh])
-
+  const displayed = useRef<VariantSummary | undefined>(undefined)
   const detail = enabled ? state.detail : null
-  const title = <h1 id={titleId}>{detail?.name ?? summary?.name ?? fallbackName}</h1>
-  if (!enabled) {
-    return <>
-      {title}
-      <div className="product-commerce" data-listing-id={summary?.listingId ?? undefined}>
-        {summary?.priceLabel && <span className="product-price">{summary.priceLabel}</span>}
-        {summary && <span className="product-stock" data-stock={summary.stockKind}>{summary.stockLabel}</span>}
-        <span className="product-meta">Code {code}</span>
-      </div>
-    </>
-  }
-
-  const busy = state.status === 'loading'
-  const offline = state.status === 'offline'
-  const failed = state.status === 'error' || state.status === 'missing'
-  const stale = !!detail && state.status !== 'ready'
   const catalogueDefault = declaredDefault ?? (declaredSku
     ? { sku: declaredSku, epoch: mountedEpoch, revision: 0, isStale: false }
     : null)
@@ -104,6 +65,54 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
   const { defaultVariant, variant } = detail
     ? resolveDetailSelection(detail, selectedSku, authoritativeDefaultSku ?? undefined)
     : {}
+  useLayoutEffect(() => { displayed.current = variant }, [variant])
+
+  useEffect(() => {
+    if (!enabled) return
+    const loader = createProductDetailLoader({ mall, store, code }, next => {
+      setState(next)
+      if (next.status === 'ready' && next.detail) {
+        const { variants } = next.detail
+        setSelectedSku(sku => retainSelectedSku(variants, sku))
+      }
+    })
+    request.current = loader
+    const stopReview = shopping.onReview((key, result) => {
+      if (key !== productIdentityKey({ mall, store, code }) || !refresh.isOnline()) return
+      loader.accept(typeof result === 'string' ? (result === 'missing' ? 'missing' : 'error') : result, displayed.current)
+    })
+    const unsubscribe = refresh.subscribe(event => {
+      loader.cancel()
+      if (event === 'offline') loader.markOffline()
+      else void loader.load()
+    })
+    if (refresh.isOnline()) void loader.load()
+    else loader.markOffline()
+
+    return () => {
+      request.current = null
+      loader.cancel()
+      unsubscribe()
+      stopReview()
+    }
+  }, [enabled, mall, store, code, refresh])
+
+  const title = <h1 id={titleId}>{detail?.name ?? summary?.name ?? fallbackName}</h1>
+  if (!enabled) {
+    return <>
+      {title}
+      <div className="product-commerce" data-listing-id={summary?.listingId ?? undefined}>
+        {summary?.priceLabel && <span className="product-price">{summary.priceLabel}</span>}
+        {summary && <span className="product-stock" data-stock={summary.stockKind}>{summary.stockLabel}</span>}
+        <span className="product-meta">Code {code}</span>
+      </div>
+    </>
+  }
+
+  const busy = state.status === 'loading'
+  const offline = state.status === 'offline'
+  const failed = state.status === 'error' || state.status === 'missing' || state.status === 'changed'
+  const stale = !!detail && state.status !== 'ready'
   const price = detail && presentDetailPrice(variant?.price ?? detail.price, detail.price.currency)
   const stock = presentDetailStock(variant ? variant.availability : detail?.availability, stale)
   const original = mall === CANONICAL_MALL_SLUG
@@ -115,15 +124,14 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
   const statusMessage = busy ? (detail ? 'Refreshing product details…' : 'Loading product details and variants…')
     : offline ? 'Offline. Product details will refresh when the connection returns.'
       : state.status === 'missing' ? 'This product is no longer available in the catalogue.'
+        : state.status === 'changed' ? 'This selection has changed. Refresh to choose an available variant.'
         : state.status === 'error' ? 'Product details could not be loaded.' : null
 
   const information = detail && <div className="product-detail-information">
     {!detailPage && detail.description && <p>{detail.description}</p>}
     <dl>
-      {detailPage && <>
-        <dt>Product code</dt><dd>{code}</dd>
-        {variant && <><dt>SKU</dt><dd>{variant.sku}</dd></>}
-      </>}
+      <dt>Product code</dt><dd>{code}</dd>
+      {variant && <><dt>SKU</dt><dd>{variant.sku}</dd></>}
       <dt>Category</dt><dd>{detail.category.name}</dd>
       <dt>Store</dt><dd>{detail.store.name}</dd>
       <dt>Floor</dt><dd>{detail.store.floor_name} ({detail.store.floor_code})</dd>
@@ -171,6 +179,7 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
           </select>
         </div>
       )}
+      {detail && variant && <ProductActions key={variant.listing_id} detail={detail} variant={variant} stale={stale} />}
       {statusMessage && <div className="product-detail-status">
         <p role="status">{statusMessage}{stale && ' Showing last known details.'}</p>
         {failed && <button type="button" onClick={() => { void request.current?.load(true) }}>Retry details</button>}

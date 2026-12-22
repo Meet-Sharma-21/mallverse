@@ -99,7 +99,7 @@ export function presentDetailPrice(price: Price, expectedCurrency = price.curren
 export { approvedModelMedia, presentDetailStock } from './productPresentation.ts'
 
 export type ProductDetailState = Readonly<{
-  status: 'loading' | 'ready' | 'offline' | 'error' | 'missing'
+  status: 'loading' | 'ready' | 'offline' | 'error' | 'missing' | 'changed'
   detail: ProductDetailResponse | null
   receivedAt: number | null
 }>
@@ -152,5 +152,17 @@ export function createProductDetailLoader(
     update({ ...state, status: 'offline' })
   }
 
-  return { load, cancel, markOffline }
+  // A shopping check has already fetched this product. Adopt the same
+  // result so the visible selector and the drawer cannot disagree.
+  function accept(result: ProductDetailResponse | 'missing' | 'error', selected?: VariantSummary) {
+    cancel()
+    if (typeof result === 'string') update({ ...state, status: result })
+    else if (result.mall_slug !== mall || result.store.slug !== store || result.product_code !== code) {
+      update({ ...state, status: 'error' })
+    } else if (selected && !result.variants.some(v => v.listing_id === selected.listing_id && v.sku === selected.sku)) {
+      update({ ...state, status: 'changed' })
+    } else update({ status: 'ready', detail: result, receivedAt: Date.now() })
+  }
+
+  return { load, cancel, markOffline, accept }
 }

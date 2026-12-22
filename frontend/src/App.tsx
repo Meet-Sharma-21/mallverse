@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ShoppingOpen } from './shopping/useShopping'
 import { SiteHeader } from './SiteHeader'
 import { SiteFooter } from './SiteFooter'
 import { sitePage, type SitePage } from './editorial/routes'
@@ -56,6 +57,7 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
   menuOpen: boolean
   onMenu: (open: boolean) => void
 }) {
+  const [bagOpen, setBagOpen] = useState(false)
   const [settings, setSettings] = useState<HTMLDivElement | null>(null)
   const [searchRequest, requestSearch] = useState(0)
   const immersive = !page && (!view || view === 'explore' || view === 'discover')
@@ -142,9 +144,9 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
 
   const openShop = () => { requestSearch(0); resetShop() }
 
-  return <>
+  return <ShoppingOpen value={bagOpen}>
     <SiteHeader journal={page?.section === 'blog'} shopping={view === 'catalogue'} discovering={view === 'discover'}
-      onMenu={onMenu} onSettings={setSettings} onShop={openShop} onSearch={() => {
+      onBag={setBagOpen} onMenu={onMenu} onSettings={setSettings} onShop={openShop} onSearch={() => {
         if (!browsing) resetShop()
         location.hash = 'catalogue'
         requestSearch(value => value + 1)
@@ -165,7 +167,7 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
         <Editorial key={page.section + '/' + page.slug} page={page} onShop={openShop} />
       </Suspense>
     ) : immersive ? (
-      <Arrival exploring={!!view} discovering={view === 'discover'} products={collection} menuOpen={menuOpen} settings={settings} />
+      <Arrival exploring={!!view} discovering={view === 'discover'} products={collection} menuOpen={menuOpen || bagOpen} settings={settings} />
     ) : (
     <div className={browsing ? 'showcase boutique' : 'showcase'}>
       <main>
@@ -228,7 +230,7 @@ function AppContent({ view, page, initialProductId, menuOpen, onMenu }: {
     </div>
     )}
     {(page || view === 'catalogue' || view === 'product') && <SiteFooter onShop={openShop} />}
-  </>
+  </ShoppingOpen>
 }
 
 export default function App() {

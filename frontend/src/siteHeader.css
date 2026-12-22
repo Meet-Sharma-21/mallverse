@@ -110,9 +110,6 @@
 }
 @media (max-width: 30rem) {
   .site-shop svg { display: none; }
-  .site-wordmark { font-size: 1.26rem; }
-}
-@media (max-width: 26rem) {
   .site-header .site-wordmark span { display: none; }
   .site-header .site-wordmark { font-size: 1.6rem; }
   .site-header .site-links .site-shop { padding-inline: 0.72rem; }
@@ -180,3 +177,10 @@
 .mall-menu .commerce-store-item { display: grid; }
 .mall-menu .commerce-directory > summary { width: 100%; border: 0; padding: 0; background: none; }
 .mall-menu .commerce-retry-btn { border: 0; padding: 0; background: none; }
+
+@media (min-width: 22.5rem) {
+  .mall-menu .compact-blog { display: none; }
+}
+@media (width < 22.5rem) {
+  .site-links a[href="#blog"] { display: none; }
+}
