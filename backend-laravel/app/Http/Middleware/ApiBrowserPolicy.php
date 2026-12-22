@@ -7,6 +7,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 
 final class ApiBrowserPolicy
@@ -30,13 +31,27 @@ final class ApiBrowserPolicy
         $origin = count($origins) === 1 && in_array($origins[0], config('cors.allowed_origins'), true)
             ? $origins[0] : null;
 
-        if ($origins && $request->isMethod('OPTIONS') && $request->headers->has('Access-Control-Request-Method')) {
+        if ($origins && $request->getRealMethod() === 'OPTIONS' && $request->headers->has('Access-Control-Request-Method')) {
             $response = $this->preflight($request, $origin);
+            $response->headers->remove('Cache-Control');
         } else {
-            $response = $origins && $origin === null
-                ? ApiProblem::response($request, 403, 'origin_denied', 'Forbidden')
-                : $next($request);
-            $response->headers->set('Cache-Control', 'no-store');
+            $response = match (true) {
+                config('customer.secure') && ! $request->isSecure() => ApiProblem::response($request, 403, 'https_required', 'Forbidden'),
+                $origins && $origin === null => ApiProblem::response($request, 403, 'origin_denied', 'Forbidden'),
+                default => $next($request),
+            };
+            // Symfony otherwise appends "private" even to an explicit no-store directive.
+            $headers = new class($response->headers->allPreserveCaseWithoutCookies()) extends ResponseHeaderBag
+            {
+                protected function computeCacheControlValue(): string
+                {
+                    return 'no-store';
+                }
+            };
+            foreach ($response->headers->getCookies() as $cookie) {
+                $headers->setCookie($cookie);
+            }
+            $response->headers = $headers;
         }
 
         if ($origins) {
@@ -44,9 +59,9 @@ final class ApiBrowserPolicy
         }
         if ($origin !== null) {
             $response->headers->set('Access-Control-Allow-Origin', $origin);
-            if (! in_array('Origin', $response->getVary(), true)) {
-                $response->setVary('Origin', false);
-            }
+        }
+        if (! in_array('Origin', $response->getVary(), true)) {
+            $response->setVary('Origin', false);
         }
 
         return $response;

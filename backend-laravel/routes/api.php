@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\CatalogueController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,4 +17,11 @@ Route::prefix('v1/malls')->controller(CatalogueController::class)->group(functio
     Route::get('{mall}/products', 'products');
     Route::get('{mall}/stores/{store}/products/{product_code}', 'detail');
     Route::get('{mall}/stores/{store}/products/{product_code}/variants', 'variants');
+});
+
+Route::prefix('v1/auth')->controller(CustomerController::class)->group(function (): void {
+    Route::post('register', 'register');
+    Route::post('login', 'login');
+    Route::post('logout', 'logout');
+    Route::get('me', 'me');
 });

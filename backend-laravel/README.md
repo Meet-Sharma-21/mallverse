@@ -1,6 +1,6 @@
 # MallVerse Laravel API
 
-Phase 13.M.4A runs beside FastAPI. Laravel serves the two v1 health routes. The React client still uses FastAPI for catalogue and customer operations.
+Laravel runs beside FastAPI and serves two health routes, six [catalogue routes](CATALOGUE.md) and four [customer routes](AUTHENTICATION.md). The React client still uses FastAPI for catalogue and customer operations.
 
 ## Local setup
 
@@ -65,13 +65,13 @@ Missing routes use `404 http_404`, unsupported methods use `405 http_405` with `
 
 Laravel's route list includes implicit HEAD. The browser policy returns 405 for HEAD and OPTIONS on health paths to match FastAPI. Laravel normalizes trailing slashes while FastAPI normally redirects to the canonical URL. Laravel's connection timeout depends on the installed PDO/libpq settings. FastAPI explicitly sets three-second connection and statement timeouts.
 
-## Browser policy and Phase 13.M.5
+## Customer browser policy
 
-Credentialed CORS applies only under `/api/v1/auth/`, including preflights before customer endpoints are migrated. Health routes have no cross-origin grants. Local and testing defaults allow exactly `http://localhost:5173` and `http://127.0.0.1:5173`. Set `AUTH_ORIGINS` to a comma-separated list of exact origins. Production requires explicit HTTPS domain origins and `APP_DEBUG=false`. Empty or rejected entries grant no access. Wildcards are excluded.
+Credentialed CORS applies only under `/api/v1/auth/`, including browser preflights. Health routes have no cross-origin grants. Local and testing defaults allow exactly `http://localhost:5173` and `http://127.0.0.1:5173`. Set `AUTH_ORIGINS` to a comma-separated list of exact origins. Production requires explicit HTTPS domain origins and `APP_DEBUG=false`. Empty or rejected entries grant no access. Wildcards are excluded.
 
 Preflights follow FastAPI's plain-text 200 or 400 responses without a request ID. The policy allows GET and POST, the standard safelisted headers and X-MallVerse-CSRF, with a 600-second cache lifetime. No additional response headers are exposed. An unapproved origin on an ordinary auth-path request receives 403 `origin_denied`.
 
-Before adding customer routes, enforce HTTPS in production, exact singleton Origin and X-MallVerse-CSRF checks on POST, JSON and body-size restrictions, rate limits and credential-safe logging. Carry forward password compatibility, Argon2id, generic account errors, opaque expiring server-side sessions with stored digests, rotation, revocation, HttpOnly and SameSite cookies, production Secure and __Host- requirements, and no-store responses. CORS alone does not enforce CSRF protection. Catalogue and authentication functionality remain pending.
+See [AUTHENTICATION.md](AUTHENTICATION.md) for the request contract, cookie and session lifecycle, production requirements, rate limits and isolated verification. PHP must support Argon2id, intl, mbstring and PDO PostgreSQL. The interoperability test also uses the existing Python backend virtual environment.
 
 ## Verification
 
