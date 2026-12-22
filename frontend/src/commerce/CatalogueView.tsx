@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ApiError, getResponseSequence, isApiError, listProducts, type ListProductsOptions, type ProductListResponse, type ProductSort, type ProductSummary } from '../api/index.ts'
 import { productCatalogue } from '../products/catalog'
 import type { ProductDefinition } from '../products/types.ts'
@@ -43,7 +43,7 @@ export type CatalogueViewProps = Readonly<{
     descriptor?: ProductDefinition,
     defaultSkuMeta?: DefaultSkuCandidate,
   ) => void
-  navigation: ReactNode
+  searchRequest?: number
   hidden?: boolean
   initialStore?: string
   fetchProducts?: ProductsFetcher
@@ -64,13 +64,19 @@ function currentTimeStamp(): string {
 export function CatalogueView({
   descriptors,
   onOpenProduct,
-  navigation,
+  searchRequest = 0,
   hidden,
   initialStore = '',
   fetchProducts = listProducts,
 }: CatalogueViewProps) {
   const titleId = useId()
-  const menuId = useId()
+  const search = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    if (!searchRequest) return
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    search.current?.focus({ preventScroll: true })
+    search.current?.select()
+  }, [searchRequest])
   const filtersId = useId()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const { state: mallState, refresh } = useCommerce()
@@ -313,37 +319,17 @@ export function CatalogueView({
 
   return (
     <section className="catalogue-view" aria-labelledby={titleId} hidden={hidden}>
-      {!hidden && <header className="boutique-header boutique-wrap">
-        <a href="#" className="boutique-brand" aria-label="MallVerse home">
-          <svg aria-hidden="true" width="40" height="34" viewBox="0 0 44 36" fill="none"
-            stroke="currentColor" strokeWidth="1.65">
-            <path d="M2 32 10 4l12 21L34 4l8 28M9 32l4-14 9 15 9-15 4 14" />
-          </svg>
-          MallVerse
-        </a>
+      {!hidden && <div className="boutique-search-row boutique-wrap">
         <div className="boutique-search" role="search">
           <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
             <circle cx="8" cy="8" r="6.5" /><path d="m13 13 5.5 5.5" />
           </svg>
-          <input type="search" aria-label="Search products" placeholder="Search products" value={searchInput}
+          <input ref={search} type="search" aria-label="Search products" placeholder="Search products" value={searchInput}
             maxLength={CATALOGUE_MAX_SEARCH_LENGTH} onChange={event => setSearchInput(event.target.value)}
             onKeyDown={handleSearchKeyDown} />
           {searchInput && <button type="button" aria-label="Clear search" onClick={handleClearSearch}>×</button>}
         </div>
-        <nav aria-label="Shopping">
-          <a href="#explore">Enter the Mall <span aria-hidden="true">↗</span></a>
-          <button type="button" popoverTarget={menuId}>Menu
-            <svg aria-hidden="true" width="22" height="16" viewBox="0 0 22 16" stroke="currentColor" strokeWidth="1.5">
-              <path d="M0 4h22M0 12h22" />
-            </svg>
-          </button>
-          <div id={menuId} className="boutique-menu" popover="auto" onClick={event => {
-            if ((event.target as Element).closest('a, button')) event.currentTarget.hidePopover()
-          }}>
-            {navigation}
-          </div>
-        </nav>
-      </header>}
+      </div>}
 
       {feature && (
         <div className="boutique-feature">

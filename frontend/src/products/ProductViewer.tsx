@@ -62,6 +62,7 @@ type ViewerProps = {
   catalogueDefaultSku?: string
   catalogueDefault?: DefaultSkuCandidate
   onReturnToShowroom?: () => void
+  onExitGallery?: () => void
   renderScene?: (props: InspectionProps) => ReactNode
   sceneFailed?: boolean
   active?: boolean
@@ -76,9 +77,9 @@ export default function ProductViewer(props: ViewerProps) {
   return <ProductViewerSession key={JSON.stringify([product.id, product.modelUrl])} {...props} />
 }
 
-function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, onReturnToShowroom, renderScene, sceneFailed, active = true }: ViewerProps) {
+function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, onReturnToShowroom, onExitGallery, renderScene, sceneFailed, active = true }: ViewerProps) {
   const titleId = useId()
-  const [mode, dispatch] = useReducer(advanceMode, onReturnToShowroom ? 'inspection' : 'display')
+  const [mode, dispatch] = useReducer(advanceMode, onReturnToShowroom || onExitGallery ? 'inspection' : 'display')
   const [ready, setReady] = useState(false)
   const [hovering, setHovering] = useState(false)
   const [reset, setReset] = useState(0)
@@ -108,6 +109,7 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
   }, [inspect])
 
   const exit = useCallback(() => {
+    if (onExitGallery) return onExitGallery()
     if (onReturnToShowroom && (!ready || sceneFailed)) {
       onReturnToShowroom()
       return
@@ -115,12 +117,12 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
     restoreFocus.current = !onReturnToShowroom
     stopRotation()
     dispatch('exit')
-  }, [onReturnToShowroom, ready, sceneFailed, stopRotation])
+  }, [onExitGallery, onReturnToShowroom, ready, sceneFailed, stopRotation])
 
   useEffect(() => {
     if (!active || (mode !== 'inspection' && !(onReturnToShowroom && mode === 'exiting'))) return
     function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
         event.preventDefault()
         if (mode === 'inspection') exit()
       }
@@ -159,8 +161,8 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
   const panelVisible = mode === 'entering' || mode === 'inspection'
 
   return (
-    <section className={renderScene ? 'product product-embedded' : 'product'} aria-labelledby={titleId} data-mode={mode} hidden={!active}>
-      <header className="product-info" data-active={panelVisible}>
+    <section className={renderScene ? 'product product-embedded' : 'product'} aria-labelledby={onExitGallery ? undefined : titleId} aria-label={onExitGallery ? '3D inspection' : undefined} data-mode={mode} hidden={!active}>
+      {!onExitGallery && <header className="product-info" data-active={panelVisible}>
         <p className="product-label">Product Experience</p>
         {active && <ProductDetailsPanel identity={descriptorIdentity(product)} fallbackName={product.name}
           titleId={titleId} model={product} declaredSku={catalogueDefaultSku} declaredDefault={catalogueDefault}
@@ -169,9 +171,9 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
           <button ref={returnButton} type="button" className="product-primary" aria-disabled={mode === 'exiting'}
             onClick={() => { if (mode === 'inspection') exit() }}>Return to Showroom</button>
         </div>}
-      </header>
+      </header>}
       <ViewerBoundary product={product} fromShowroom={!!onReturnToShowroom} onError={markUnavailable}>
-        <div className="product-stage" data-reveal={!!onReturnToShowroom && ready} data-hovered={hovering && mode === 'display'}
+        <div className="product-stage" data-reveal={!!(onReturnToShowroom || onExitGallery) && ready} data-hovered={hovering && mode === 'display'}
           onPointerDownCapture={startGesture}
           onPointerMoveCapture={trackGesture}
           onPointerCancelCapture={() => { gesture.current.dragging = true }}
@@ -209,7 +211,7 @@ function ProductViewerSession({ product, catalogueDefaultSku, catalogueDefault, 
                 <button disabled={!ready || sceneFailed || mode !== 'inspection' || reducedMotion} aria-pressed={rotating && !reducedMotion}
                   title={reducedMotion ? 'Disabled by your reduced-motion preference' : undefined}
                   onClick={() => setRotating(value => !value)}>Auto-rotate</button>
-                {!onReturnToShowroom && <button ref={exitButton} className="product-primary"
+                {!onReturnToShowroom && !onExitGallery && <button ref={exitButton} className="product-primary"
                   aria-disabled={mode === 'exiting'} onClick={() => { if (mode === 'inspection') exit() }}>
                   Exit Inspection
                 </button>}

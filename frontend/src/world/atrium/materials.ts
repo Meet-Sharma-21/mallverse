@@ -214,13 +214,14 @@ export function loadAtriumMaterials(
   materials: ReadonlyMap<string, { finish: Finish; material: MeshStandardMaterial }>,
   anisotropy: number,
   onReady: () => void,
+  shared?: ReadonlyMap<string, Promise<Texture | null>>,
 ) {
   let disposed = false
   const owned = new Set<Texture>()
   const pending = new Map<string, Promise<Texture | null>>()
 
   function loadTexture(path: string, slot: MapSlot): Promise<Texture | null> {
-    let request = pending.get(path)
+    let request = shared?.get(path) ?? pending.get(path)
     if (!request) {
       const url = `${import.meta.env.BASE_URL}textures/materials/${path}`
       request = loadBoundedImage(url).then(source => {

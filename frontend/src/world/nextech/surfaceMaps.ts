@@ -23,14 +23,20 @@ function image(folder: string, prefix: string, channel: string) {
   return pending
 }
 
-export async function loadSurfaceImages() {
+export type SharedSurfaces = ReadonlyMap<string, Promise<Texture | null>>
+
+export async function loadSurfaceImages(shared?: SharedSurfaces | null) {
+  async function source(folder: string, prefix: string, channel: string) {
+    const map = await shared?.get(`${folder}/${prefix}_${channel}.jpg`)
+    return map ?? image(folder, prefix, channel)
+  }
   function channels(folder: string, prefix: string) {
-    return ['Color', 'NormalGL', 'Roughness'].map(channel => image(folder, prefix, channel))
+    return ['Color', 'NormalGL', 'Roughness'].map(channel => source(folder, prefix, channel))
   }
   const [marble, metal] = await Promise.all([
     Promise.all(channels('marble016', 'Marble016_2K-JPG'))
       .then(([color, normal, roughness]) => ({ color, normal, roughness })).catch(() => null),
-    Promise.all([...channels('metal009', 'Metal009_1K-JPG'), image('metal009', 'Metal009_1K-JPG', 'Metalness')])
+    Promise.all([...channels('metal009', 'Metal009_1K-JPG'), source('metal009', 'Metal009_1K-JPG', 'Metalness')])
       .then(([color, normal, roughness, metalness]) => ({ color, normal, roughness, metalness })).catch(() => null),
   ])
   return { marble, metal }
@@ -38,7 +44,10 @@ export async function loadSurfaceImages() {
 
 export type SurfaceImages = Awaited<ReturnType<typeof loadSurfaceImages>>
 
-export function surfaceMap(source: HTMLImageElement, anisotropy: number, color = false) {
+export function surfaceMap(source: HTMLImageElement | Texture, anisotropy: number, color = false) {
+  // Give the showroom a disposable handle while sharing the decoded source
+  // and Three's matching GPU texture with the connected exterior.
+  if (source instanceof Texture) return source.clone()
   const texture = new Texture(source)
   texture.name = source.src.split('/').pop() ?? ''
   texture.colorSpace = color ? SRGBColorSpace : NoColorSpace

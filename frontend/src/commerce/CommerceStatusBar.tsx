@@ -1,15 +1,8 @@
-import { useMemo, useRef } from 'react'
-import { atriumDirectoryStores, atriumFloorIdentificationSigns } from '../world/atrium/layout.ts'
-import { CANONICAL_MALL_SLUG, formatStoreStatusLabel, summarizeStoreCounts } from './catalogueState.ts'
-import { reconcileDirectory } from './directory.ts'
+import { useRef } from 'react'
+import { useMallDirectory } from './useMallDirectory'
+import { formatStoreStatusLabel, summarizeStoreCounts } from './catalogueState.ts'
 import { useCommerce } from './useCommerce.ts'
 import './commerce.css'
-
-const layout = {
-  mallSlug: CANONICAL_MALL_SLUG,
-  floorCodes: atriumFloorIdentificationSigns.map(floor => floor.code),
-  stores: atriumDirectoryStores,
-}
 
 export function CommerceStatusBar({ onShowroom, onCatalogue, compact = false }: {
   compact?: boolean
@@ -19,10 +12,7 @@ export function CommerceStatusBar({ onShowroom, onCatalogue, compact = false }: 
   const { state, retry } = useCommerce()
   const menu = useRef<HTMLDetailsElement>(null)
   const summary = useRef<HTMLElement>(null)
-  const { mall, floors, stores } = state
-  const directory = useMemo(() => reconcileDirectory(layout, mall ? {
-    mallSlug: mall.slug, floors, stores,
-  } : null), [mall, floors, stores])
+  const directory = useMallDirectory()
   const counts = summarizeStoreCounts(state)
   const groups = [...directory.floors, { code: null, name: 'Unassigned floor' }]
   const navigate = (open: () => void) => {

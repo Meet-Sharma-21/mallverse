@@ -59,7 +59,7 @@
   --line: #ffffff2a;
   --serif: "Times New Roman", Times, serif;
   --gutter: clamp(1.25rem, 5.2vw, 7rem);
-  padding: 0 0 4rem;
+  padding: var(--site-height) 0 4rem;
   background: #101112;
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
@@ -89,29 +89,14 @@
   outline-offset: 4px;
 }
 
-.boutique-header {
-  min-height: clamp(4.75rem, 6vw, 6rem);
-  display: grid;
-  grid-template-columns: 1fr minmax(12rem, 32%) 1fr;
-  align-items: center;
-  gap: 2rem;
-  font-size: 0.94rem;
-}
-
-.boutique-brand, .boutique-search, .boutique-header nav, .boutique-header nav > :is(a, button),
-.boutique-tools, .boutique-tools button, .boutique-sort, .boutique-feature button {
+.boutique-search-row { padding-block: 0.85rem; }
+.boutique-search-row .boutique-search { max-width: 30rem; margin: auto; }
+.boutique-search, .boutique-tools, .boutique-tools button, .boutique-sort, .boutique-feature button {
   display: flex;
   align-items: center;
   gap: 0.7rem;
 }
 
-.boutique-brand {
-  justify-self: start;
-  font: 400 clamp(1.8rem, 2.25vw, 2.6rem)/1 var(--serif);
-  letter-spacing: -0.065em;
-}
-
-.boutique-brand svg, .boutique-header nav a span, .boutique-header nav :is(a, button):hover,
 .boutique-tools :is(button, label):hover, .boutique-tools [aria-expanded="true"] { color: var(--gold); }
 
 .boutique-search {
@@ -125,33 +110,7 @@
 .boutique-search input::-webkit-search-cancel-button { display: none; }
 .boutique-search input::placeholder { color: #aaa9a7; }
 .boutique-search button { width: 44px; font-size: 1.4rem; }
-.boutique-header nav { justify-content: end; gap: clamp(1.6rem, 3vw, 3rem); white-space: nowrap; }
-.boutique-header nav > a { gap: 0.45rem; }
-.boutique-header nav a span { font-size: 1.15rem; }
 
-.boutique-menu {
-  position: fixed;
-  inset: 4.5rem max(var(--gutter), (100% - 92rem) / 2) auto auto;
-  margin: 0;
-  padding: 1rem 1.5rem;
-  width: min(24rem, 100% - 2 * var(--gutter));
-  max-height: calc(100dvh - 6rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-  white-space: normal;
-  color: var(--ivory);
-  border: 1px solid var(--line);
-  background: #1c1c1c;
-  box-shadow: 0 1.4rem 4rem #0007;
-}
-
-.boutique-menu > a { display: flex; align-items: center; }
-.boutique-menu .commerce-bar { font-size: inherit; border-top: 1px solid var(--line); padding-top: 0.65rem; }
-.boutique-menu :is(.commerce-bar-actions, .commerce-bar-row) { display: block; }
-.boutique-menu .commerce-directory-panel { position: static; width: 100%; max-height: none; padding-inline: 0; border: 0; box-shadow: none; }
-.boutique-menu :is(summary, .commerce-bar-actions > button) { background: none; padding: 0; border: none; }
-.boutique-menu summary::after { content: '+'; margin-left: 1rem; color: var(--gold); }
-.boutique-menu details[open] summary::after { content: '−'; }
 
 /* A single studio spread, with the colour of the original backdrop at its centre. */
 .boutique-feature {
@@ -390,13 +349,10 @@
 }
 
 @media (max-width: 64rem) {
-  .boutique-header { grid-template-columns: auto 1fr auto; }
   .catalogue-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 48rem) {
-  .boutique-header { grid-template-columns: 1fr auto; gap: 0.2rem; padding-block: 0.6rem 0.95rem; }
-  .boutique-search { grid-area: 2 / 1 / 3 / -1; font-size: 1rem; }
   .boutique-feature .boutique-wrap { min-height: 16rem; }
   .boutique-feature h1 { font-size: clamp(2.25rem, 7.1vw, 3.4rem); }
   .boutique-portrait { left: 77%; }
@@ -404,12 +360,6 @@
 }
 
 @media (max-width: 38rem) {
-  .boutique-header nav { font-size: 0.82rem; gap: 1rem; }
-  .boutique-brand { font-size: 1.5rem; gap: 0.42rem; }
-  .boutique-brand svg { width: 29px; }
-  .boutique-header nav > a { gap: 0.2rem; }
-  .boutique-header nav > button { gap: 0.4rem; }
-  .boutique-header nav > button svg { width: 17px; }
   .boutique-feature .boutique-wrap { padding-block: 1.6rem 1rem; min-height: 0; }
   .boutique-feature-copy { max-width: 100%; width: 100%; }
   .boutique-feature-copy p { font-size: 0.55rem; gap: 0.5rem; letter-spacing: 0.16em; margin-bottom: 1.2rem; }
@@ -437,12 +387,18 @@
   .boutique-toolbar { padding: 1.25rem 0 0.5rem; }
 }
 
-@media (max-width: 23rem) {
-  .boutique-header nav > a span, .boutique-header nav > button svg { display: none; }
-  .boutique-brand { font-size: 1.3rem; }
-  .boutique-brand svg { width: 24px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .catalogue-btn { transition: none; }
+}
+
+/* The boutique appears beneath the persistent masthead on its first paint. */
+@media (prefers-reduced-motion: no-preference) {
+  .boutique .catalogue-view { animation: boutique-arrive 430ms ease-out; }
+  .boutique-feature .boutique-portrait { animation: boutique-portrait 700ms cubic-bezier(.2,.7,.28,1); }
+}
+@keyframes boutique-arrive {
+  from { opacity: 0.5; transform: translateY(0.65rem); }
+}
+@keyframes boutique-portrait {
+  from { opacity: 0.4; transform: translate(-45%, -50%) scale(1.06); }
 }

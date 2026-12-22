@@ -63,7 +63,7 @@ export function buildExterior(
   surfaces.zone.add(brand)
   const surroundings = buildSurroundings()
   surfaces.zone.add(surroundings.group)
-  const releaseMaps = surfaces.loadMaps(anisotropy, invalidate)
+  const maps = surfaces.loadMaps(anisotropy, invalidate)
   const vegetation = mountExteriorVegetation(surfaces.zone, beds, boundaries.camera, () => {
     refreshShadows()
     invalidate()
@@ -71,6 +71,8 @@ export function buildExterior(
   })
   return {
     zone: surfaces.zone,
+    // Borrowed for the lifetime of this world. Only the plaza disposes them.
+    shared: { textures: maps.pending, fern: vegetation.fern },
     doors,
     boundaries,
     outdoorGroups: [surroundings.group, vegetation.group] as const,
@@ -78,7 +80,7 @@ export function buildExterior(
       doors.dispose()
       surroundings.dispose()
       vegetation.dispose()
-      releaseMaps()
+      maps.dispose()
       surfaces.dispose()
       geometry.dispose()
       material.dispose()

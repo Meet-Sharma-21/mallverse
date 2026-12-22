@@ -14,8 +14,9 @@ export const characterLayer = 1
 export const characterPlacementName = 'Character spawn'
 export const playerCameraNear = 0.035
 export const thirdPersonFov = 62
-const eyeHeight = 1.66
-const orbitHeight = 1.32
+export const eyeHeight = 1.66
+export const firstPersonFov = 68
+export const orbitHeight = 1.32
 const defaultOrbitDistance = 3.3
 const defaultPitch = -0.22
 const pitchLimits = {
@@ -64,7 +65,7 @@ export function createPlayerView() {
     },
     apply(camera: PerspectiveCamera, target: Vector3, perspective: PlayerPerspective, distance: number) {
       const firstPerson = perspective === 'first-person'
-      const fov = firstPerson ? 68 : thirdPersonFov
+      const fov = firstPerson ? firstPersonFov : thirdPersonFov
       if (camera.fov !== fov || camera.near !== playerCameraNear) {
         camera.fov = fov
         camera.near = playerCameraNear

@@ -153,18 +153,20 @@ export function mountExteriorVegetation(zone: Group, beds: readonly PlantingBed[
     if (signal.aborted) { dispose(); return }
     cleanups.push(dispose)
     instancePlant(scene, plant, placements[plant], group, instances, cameraBounds)
+    return scene
   }
 
   // The exterior stays usable while plants stream in. Refresh its static
   // shadow map once after the group has finished loading.
-  void Promise.allSettled((Object.keys(files) as Plant[]).map(load)).then(() => {
+  const fern = load('fern').catch(() => undefined)
+  void Promise.allSettled([load('tree'), fern, load('groundcover')]).then(() => {
     if (signal.aborted) return
     zone.userData.vegetationLoaded = true
     onReady()
   })
 
   return {
-    group,
+    group, fern,
     dispose() {
       controller.abort()
       group.removeFromParent()

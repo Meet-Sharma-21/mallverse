@@ -1,5 +1,5 @@
 import { useThree } from '@react-three/fiber'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import {
   Box3, Group, MathUtils, Mesh, MeshStandardMaterial, Raycaster, Scene, Texture, Vector3,
   type Object3D, type WebGLRenderer,
@@ -12,7 +12,7 @@ import { lightShowroom } from '../nextech/lighting'
 import { loadShowroomDisplays } from '../nextech/loadShowroomDisplays'
 import { architectureBounds } from '../nextech/productCamera'
 import { createProductPicker, type ProductSelection } from '../nextech/productSelection'
-import { loadSurfaceImages } from '../nextech/surfaceMaps'
+import { loadSurfaceImages, type SharedSurfaces } from '../nextech/surfaceMaps'
 import { inNexTech, nexTechCentre, nexTechYaw } from './nextechPortal'
 
 type Display = { object: Object3D; selection: ProductSelection; product: ProductDefinition; bounds: Box3 }
@@ -149,9 +149,10 @@ function connectShop(room: Group, architecture: Group, products: Group, bounds: 
   }
 }
 
-export default function ConnectedNexTech({ player, products, onReady, onChanged, onStatus, pausePreparation }: {
+export default function ConnectedNexTech({ player, products, surfacesRef, onReady, onChanged, onStatus, pausePreparation }: {
   player: PlayerTransform
   products: readonly ProductDefinition[]
+  surfacesRef: RefObject<SharedSurfaces | null>
   onReady: (shop: ConnectedShop | null) => void
   onChanged: () => void
   onStatus: (message: string) => void
@@ -171,7 +172,7 @@ export default function ConnectedNexTech({ player, products, onReady, onChanged,
     let detach: (() => void) | undefined
     onStatus('Preparing NexTech…')
     void (async () => {
-      const images = await loadSurfaceImages()
+      const images = await loadSurfaceImages(surfacesRef.current)
       signal.throwIfAborted()
       const showroom = buildShowroom(images, Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1, true)
       disposeShop = showroom.dispose
@@ -225,7 +226,7 @@ export default function ConnectedNexTech({ player, products, onReady, onChanged,
       releaseLights?.()
       disposeShop?.()
     }
-  }, [get, onChanged, onReady, onStatus, pausePreparation, player])
+  }, [get, onChanged, onReady, onStatus, pausePreparation, player, surfacesRef])
 
   useEffect(() => {
     if (!prepared) return

@@ -316,6 +316,7 @@ export function buildLandscaping(
   materials: Map<string, { finish: Finish; material: MeshStandardMaterial }>,
   anisotropy: number,
   onReady: () => void,
+  fern?: Promise<Group | undefined>,
 ): LandscapingResult {
   const group = new Group()
   group.name = 'Grand Atrium landscaping'
@@ -438,37 +439,47 @@ export function buildLandscaping(
     await Promise.all(
       modelSpecs.map(async ({ key, file }) => {
         try {
-          const response = await fetch(baseUrl + file, { signal: controller.signal })
-          if (!response.ok) return
-          const buffer = await response.arrayBuffer()
-          if (disposed || controller.signal.aborted) return
-          const gltf = await loader.parseAsync(buffer, baseUrl)
-          if (disposed || controller.signal.aborted) {
-            gltf.scene.traverse(obj => {
-              if (obj instanceof Mesh) {
-                obj.geometry.dispose()
-                const list = Array.isArray(obj.material) ? obj.material : [obj.material]
-                list.forEach(m => m?.dispose())
-              }
-            })
-            return
+          // The connected plaza owns the fern geometry and textures. Only
+          // clone its materials, which use different lighting under the roof.
+          const shared = key === 'fern' && fern
+          let scene: Group | undefined
+          if (shared) {
+            scene = await shared
+            if (!scene || disposed) return
+          } else {
+            const response = await fetch(baseUrl + file, { signal: controller.signal })
+            if (!response.ok) return
+            const buffer = await response.arrayBuffer()
+            if (disposed || controller.signal.aborted) return
+            const gltf = await loader.parseAsync(buffer, baseUrl)
+            if (disposed || controller.signal.aborted) {
+              gltf.scene.traverse(obj => {
+                if (obj instanceof Mesh) {
+                  obj.geometry.dispose()
+                  const list = Array.isArray(obj.material) ? obj.material : [obj.material]
+                  list.forEach(m => m?.dispose())
+                }
+              })
+              return
+            }
+            scene = gltf.scene
           }
-
           const matsVisited = new Set<Material>()
           const nodePrimitives = new Map<string, { geometry: BufferGeometry; material: Material }[]>()
-          for (const rootNode of gltf.scene.children) {
+          for (const rootNode of scene.children) {
             const list: { geometry: BufferGeometry; material: Material }[] = []
             rootNode.traverse(obj => {
               if (!(obj instanceof Mesh)) return
-              ownedGeos.push(obj.geometry)
+              if (!shared) ownedGeos.push(obj.geometry)
               const matList = Array.isArray(obj.material) ? obj.material : [obj.material]
-              matList.forEach(m => {
-                if (!m) return
+              matList.forEach(source => {
+                if (!source) return
+                const m = shared ? source.clone() : source
                 if (!matsVisited.has(m)) {
                   matsVisited.add(m)
                   calibrateBotanicalMaterial(m, key, anisotropy, ownedDisposables, depthMaterials)
                   ownedDisposables.add(m)
-                  if (m instanceof MeshStandardMaterial) {
+                  if (!shared && m instanceof MeshStandardMaterial) {
                     for (const tex of [m.map, m.normalMap, m.roughnessMap, m.aoMap]) {
                       if (tex) ownedDisposables.add(tex)
                     }

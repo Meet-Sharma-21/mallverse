@@ -2,6 +2,7 @@ import {
   BoxGeometry, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh,
   MeshStandardMaterial, Quaternion, Vector3, Float32BufferAttribute, BufferGeometry,
 } from 'three'
+import type { buildExterior } from '../exterior/architecture'
 import { atriumLayout, nexTechStorefront, storefronts, transport } from './layout'
 import { buildChandelier } from './chandelier'
 import { buildDirectories } from './directories'
@@ -23,9 +24,7 @@ function createBatches(
   anisotropy: number,
   onReady: () => void,
   onTrackSettled: (track: 'furniture' | 'landscaping') => void,
-  reflectionOptions?: FloorReflectionOptions,
-  connectedNexTech = false,
-  lightingData?: Uint8Array<ArrayBuffer>,
+  { reflectionOptions, connectedNexTech = false, lightingData, shared }: AtriumBuildOptions,
 ) {
   const group = new Group()
   group.name = 'Grand Atrium architecture'
@@ -48,7 +47,7 @@ function createBatches(
     onTrackSettled(track)
   }
   const furniture = buildFurniture(planLighting, materials, anisotropy, () => notifyTrack('furniture'))
-  const landscaping = buildLandscaping(planLighting, materials, anisotropy, () => notifyTrack('landscaping'))
+  const landscaping = buildLandscaping(planLighting, materials, anisotropy, () => notifyTrack('landscaping'), shared?.fern)
   const chandelier = buildChandelier(materials)
   const directories = buildDirectories(planLighting, materials, anisotropy, connectedNexTech)
 
@@ -128,7 +127,7 @@ function createBatches(
     loadMaterials: (matAnisotropy: number, onMatReady: () => void) => loadAtriumMaterials(materials, matAnisotropy, () => {
       floorPattern.markReflectionDirty()
       onMatReady()
-    }),
+    }, shared?.textures),
     markReflectionDirty: () => floorPattern.markReflectionDirty(),
     updateFountain: fountain.update,
     dispose() {
@@ -514,6 +513,7 @@ function addGround(scene: Build, connectedPortal = false, connectedNexTech = fal
 }
 
 export type AtriumBuildOptions = {
+  shared?: ReturnType<typeof buildExterior>['shared']
   lightingData?: Uint8Array<ArrayBuffer>
   connectedPortal?: boolean
   connectedNexTech?: boolean
@@ -538,7 +538,7 @@ export function buildAtrium(
       options.onResourcesReady?.()
     }
   }
-  const scene = createBatches(anisotropy, onReady, markSettled, options.reflectionOptions, options.connectedNexTech, options.lightingData)
+  const scene = createBatches(anisotropy, onReady, markSettled, options)
   addGround(scene, connected, options.connectedNexTech)
   addArrival(scene, connected)
   addFrontages(scene, options.connectedNexTech === true)

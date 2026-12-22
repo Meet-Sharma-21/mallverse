@@ -297,6 +297,9 @@ export function buildDirectories(
     group.add(mesh)
   }
 
+  const advertising = new Group()
+  advertising.name = 'Campaign screens'
+  group.add(advertising)
   for (const [idx, { texture, pair }] of campaignAtlases.entries()) {
     ownedTexs.push(texture)
     const adMat = new MeshStandardMaterial({
@@ -335,7 +338,7 @@ export function buildDirectories(
       ownedGeos.push(mergedGeo)
       const mesh = new Mesh(mergedGeo, adMat)
       mesh.name = `Advertising display screens ${idx + 1}`
-      group.add(mesh)
+      advertising.add(mesh)
     }
   }
 

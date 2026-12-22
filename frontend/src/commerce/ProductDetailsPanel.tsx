@@ -118,8 +118,12 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
         : state.status === 'error' ? 'Product details could not be loaded.' : null
 
   const information = detail && <div className="product-detail-information">
-    {detail.description && <p>{detail.description}</p>}
+    {!detailPage && detail.description && <p>{detail.description}</p>}
     <dl>
+      {detailPage && <>
+        <dt>Product code</dt><dd>{code}</dd>
+        {variant && <><dt>SKU</dt><dd>{variant.sku}</dd></>}
+      </>}
       <dt>Category</dt><dd>{detail.category.name}</dd>
       <dt>Store</dt><dd>{detail.store.name}</dd>
       <dt>Floor</dt><dd>{detail.store.floor_name} ({detail.store.floor_code})</dd>
@@ -146,15 +150,16 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
       <div className="product-commerce" aria-live="polite" aria-atomic="true" data-listing-id={variant?.listing_id}>
         {detail && <>
           <span className="product-price" data-stale={stale}>
-            {price ? `${variant ? 'Variant price' : 'Product summary price'} · ${price}${stale ? ' (last known)' : ''}` : 'Price unavailable'}
+            {price ? `${detailPage ? '' : variant ? 'Variant price · ' : 'Product summary price · '}${price}${stale ? ' (last known)' : ''}` : 'Price unavailable'}
           </span>
           <span className="product-stock" data-stock={stock.kind}>{!variant && 'Product availability · '}{stock.label}</span>
-          {variant && <span className="product-meta">SKU {variant.sku}</span>}
-          <span className="product-meta">{detail.variants.length === 0 ? 'No published variants' :
-            `${detail.variants.length} ${detail.variants.length === 1 ? 'variant' : 'variants'}`}</span>
+          {!detailPage && variant && <span className="product-meta">SKU {variant.sku}</span>}
+          {!detailPage && <span className="product-meta">{detail.variants.length === 0 ? 'No published variants' :
+            `${detail.variants.length} ${detail.variants.length === 1 ? 'variant' : 'variants'}`}</span>}
         </>}
-        <span className="product-meta">Code {code}</span>
+        {!detailPage && <span className="product-meta">Code {code}</span>}
       </div>
+      {detailPage && detail?.description && <p className="boutique-description">{detail.description}</p>}
       {detail && detail.variants.length > 1 && (
         <div className="product-detail-selector">
           <label htmlFor={selectorId}>Variant</label>
@@ -173,7 +178,7 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
       {model && detail && (model.localPreview || !variantMedia || detail.variants.length > 1) && (
         <p className="product-meta product-detail-preview">The 3D preview is a general product representation.</p>
       )}
-      {detailPage ? information : information && <details className="product-detail-more">
+      {information && <details className="product-detail-more">
         <summary>Product information</summary>
         {information}
       </details>}

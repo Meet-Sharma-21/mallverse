@@ -1,19 +1,7 @@
 import { useState } from 'react'
-import headphones from '../home/collection-headphones.webp'
-import laptop from '../home/collection-laptop.webp'
-import watch from '../home/collection-smartwatch.webp'
 import type { ProductDefinition } from '../products/types'
 import { CANONICAL_STORE_SLUG } from './catalogueState'
-
-// Only called with a descriptor verified against the listing's mall, store and media.
-function studioStill(product?: ProductDefinition) {
-  if (product?.storeId !== CANONICAL_STORE_SLUG) return
-  switch (product.id) {
-    case 'ELEC-HP-001': return headphones
-    case 'ELEC-SW-001': return watch
-    case 'ELEC-LP-001': return laptop
-  }
-}
+import { getProductStudioImage } from './studioImages'
 
 // Simple device symbols for listings without a studio photograph.
 function deviceSymbol(product?: ProductDefinition) {
@@ -47,7 +35,7 @@ function deviceSymbol(product?: ProductDefinition) {
 }
 
 export function BoutiqueVisual({ product, featured = false }: { product?: ProductDefinition; featured?: boolean }) {
-  const src = studioStill(product)
+  const src = getProductStudioImage(product)
   const [failed, setFailed] = useState<string>()
   return src && src !== failed
     ? <img src={src} alt="" width="987" height="987" loading={featured ? 'eager' : 'lazy'}

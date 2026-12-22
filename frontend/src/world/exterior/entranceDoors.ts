@@ -111,6 +111,8 @@ export function buildEntranceDoors(bounds: Bounds, invalidate: () => void, refre
       revision++
     },
     update(player: PlayerTransform, delta: number) {
+      frame.castShadow = true
+      glazing.opacity = 0.36
       const [x, , playerZ] = player.position
       const dt = Math.min(delta, 1 / 30)
       let moving = false

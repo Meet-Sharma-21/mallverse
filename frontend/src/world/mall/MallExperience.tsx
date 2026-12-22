@@ -5,7 +5,7 @@ import {
 } from 'react'
 import {
   Box3, Color, DirectionalLight, Fog, Frustum, Group, HemisphereLight, MathUtils, Matrix4, Mesh,
-  NeutralToneMapping, Texture, Vector3, type Object3D,
+  MeshPhysicalMaterial, NeutralToneMapping, Texture, Vector3, type Object3D,
 } from 'three'
 import { characterLayer, createPlayerLook, type PlayerLook, type PlayerPerspective, type PlayerTransform } from '../../player/playerCamera'
 import { PlayerCharacter } from '../../player/PlayerCharacter'
@@ -19,22 +19,41 @@ import { createAtriumEnvironment } from '../atrium/environment'
 import { createAtriumSky } from '../atrium/lighting'
 import { createAtriumSigns } from '../atrium/signage'
 import { buildExterior } from '../exterior/architecture'
-import { loadExteriorDaylight, sunlightPosition } from '../exterior/daylight'
+import { lightDoors, lightGlass, loadExteriorDaylight } from '../exterior/daylight'
 import { readExteriorBoundaries } from '../exterior/exteriorBoundaries'
-import { exteriorLayout } from '../exterior/layout'
+import ArrivalScene, { type ArrivalProps } from '../../home/ArrivalScene'
+import { arrivalLook, atriumSpawn } from '../../home/arrivalPath'
+import { bakeLighting, prepareForView } from '../../home/arrivalAtrium'
 import { MallPlayerCamera } from './MallPlayerCamera'
 import { createPortalProbeBlend, createPortalSky, lightingTransition } from './portalLighting'
-import { useCommerce } from '../../commerce/index.ts'
+import { useCommerce } from '../../commerce/useCommerce'
 import ProductViewer from '../../products/ProductViewer'
 import type { ProductDefinition } from '../../products/types'
 import type { ProductSelection } from '../nextech/productSelection'
+import type { SharedSurfaces } from '../nextech/surfaceMaps'
 import type { ConnectedShop } from './ConnectedNexTech'
 import { inNexTech, nexTechEntrance, nexTechGate } from './nextechPortal'
 import { MallProductPicking } from './MallProductPicking'
 import { MallProductApproach, type MallInspectionPhase } from './MallProductApproach'
 import { MallProductStudio, StudioControls } from './MallProductStudio'
 import { createStudioSession } from './studioSession'
+import type { HeaderControls } from '../../SiteHeader'
+import { MallMenu } from './MallMenu'
+import { atriumDirectoryStores } from '../atrium/layout'
+import { TourCamera, TourControls, type TourRequest } from './StoreTour'
+import type { showroomArrival } from './storeFlight'
 import './mall.css'
+
+// Auto retains the existing device DPR range. Use explicit render scales
+// for predictable pixel budgets, including on 1x and high-density screens.
+const graphics = {
+  Auto: [1, 1.5] as [number, number],
+  Low: 0.75,
+  Medium: 1,
+  High: 1.25,
+  Ultra: 1.5,
+}
+export type Graphics = keyof typeof graphics
 
 const ConnectedNexTech = lazy(() => import('./ConnectedNexTech'))
 type MallZone = 'exterior' | 'vestibule' | 'atrium' | 'nextech'
@@ -48,8 +67,8 @@ const exteriorShellFrustumBox = new Box3(new Vector3(-12.5, 0, 38.0), new Vector
 const scratchFrustum = new Frustum()
 const scratchProjScreen = new Matrix4()
 const exteriorSkyColor = new Color('#b7c5d2')
-const exteriorHemiSky = new Color('#dfebf4')
-const exteriorHemiGround = new Color('#ae9e8b')
+const exteriorHemiSky = new Color('#e9ecf1')
+const exteriorHemiGround = new Color('#b99477')
 const atriumHemiSky = new Color('#e9f1fa')
 const atriumHemiGround = new Color('#a89b8a')
 
@@ -63,16 +82,6 @@ function subscribeVisibility(listener: () => void) {
   return () => document.removeEventListener('visibilitychange', listener)
 }
 
-function MallFallback() {
-  return <p role="status">The connected MallVerse experience requires WebGL 2.</p>
-}
-
-class MallErrorBoundary extends Component<{ children: ReactNode }> {
-  state = { failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
-  render() { return this.state.failed ? <MallFallback /> : this.props.children }
-}
-
 class ShopLoadBoundary extends Component<{ onError: () => void; children: ReactNode }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
@@ -80,8 +89,13 @@ class ShopLoadBoundary extends Component<{ onError: () => void; children: ReactN
   render() { return this.state.failed ? null : this.props.children }
 }
 
-type WorldRuntime = {
+type WorldRuntime = ArrivalProps & {
+  atriumReady: boolean
+  characterFailed: boolean
+  reducedMotion: boolean
   player: ReturnType<typeof createPlayerLocomotion>
+  surfacesRef: MutableRefObject<SharedSurfaces | null>
+  touring: boolean
   animateWater: boolean
   characterModel?: Object3D
   onAtriumReady: () => void
@@ -94,7 +108,10 @@ type WorldRuntime = {
 }
 
 function ConnectedWorld({
+  track, prepare, playing, present, enter, fail, atriumReady, characterFailed, reducedMotion,
   player,
+  surfacesRef,
+  touring,
   animateWater,
   characterModel,
   onAtriumReady,
@@ -106,6 +123,11 @@ function ConnectedWorld({
   atriumReadyRef,
 }: WorldRuntime) {
   const get = useThree(state => state.get)
+  const [plazaReady, setPlazaReady] = useState(false)
+  const [rigReady, setRigReady] = useState(false)
+  const startInterior = useRef<(() => void) | null>(null)
+  const followingPlayer = useRef(playing && !touring)
+  const advertising = useRef<Object3D | null>(null)
   const doorsRef = useRef<ReturnType<typeof buildExterior>['doors'] | null>(null)
   const syncVisualsRef = useRef<((force?: boolean) => void) | null>(null)
   const updateWaterRef = useRef<((elapsed: number) => void) | null>(null)
@@ -126,8 +148,14 @@ function ConnectedWorld({
     const intFill = intFillRef.current
     const hemi = hemiRef.current
     extSun?.shadow.camera.layers.enable(characterLayer)
-    intSun?.shadow.camera.layers.enable(characterLayer)
+    intSun?.shadow.camera.layers.disable(characterLayer)
     let mounted = true
+    gl.domElement.addEventListener('webglcontextlost', fail)
+    let skyReady = false
+    let materialsReady = false
+    const checkPlaza = () => {
+      if (mounted && materialsReady && skyReady && exteriorEnvTex && exterior.zone.userData.vegetationLoaded) setPlazaReady(true)
+    }
     const anisotropy = Math.min(4, gl.capabilities.getMaxAnisotropy()) || 1
 
     const root = new Group()
@@ -141,7 +169,7 @@ function ConnectedWorld({
     const prevExposure = gl.toneMappingExposure
     const prevShadowAuto = gl.shadowMap.autoUpdate
     gl.shadowMap.autoUpdate = false
-    const exteriorFog = new Fog('#b7c5d2', 180, 680)
+    const exteriorFog = new Fog('#e5d6c3', 65, 330)
 
     let exteriorEnvTex: Texture | null = null
     let reflectorEnabled = true
@@ -164,8 +192,18 @@ function ConnectedWorld({
     const probes = createPortalProbeBlend()
     const exterior = buildExterior(anisotropy, invalidate, refreshExteriorShadows, {
       connectedPortal: true,
-      onVegetationReady: () => probes.prepare(exterior.zone),
+      entranceLighting: true,
+      onVegetationReady: () => { probes.prepare(exterior.zone); checkPlaza() },
     })
+    surfacesRef.current = exterior.shared.textures
+    void Promise.all(exterior.shared.textures.values()).then(() => {
+      materialsReady = true
+      checkPlaza()
+    })
+    lightDoors(exterior)
+    const glazing = exterior.zone.getObjectByName('glazing surfaces')
+    const glass = glazing instanceof Mesh && glazing.material instanceof MeshPhysicalMaterial ? glazing.material : null
+    if (glass) lightGlass(glass)
     root.add(exterior.zone)
     doorsRef.current = exterior.doors
 
@@ -178,12 +216,14 @@ function ConnectedWorld({
     const atriumEnv = createAtriumEnvironment(gl, scene, invalidate, { applyOnCapture: false })
 
     let markReflectionDirty: (() => void) | null = null
-    let settledNotified = false
-    let preparationFrame = 0
+    let atrium: ReturnType<typeof buildAtrium> | undefined
+    let signs: ReturnType<typeof createAtriumSigns> | undefined
+    let stopBake: (() => void) | undefined
+    let stopPreparation: (() => void) | undefined
     let settleTimer: number | undefined
     let settleDeadline = Infinity
 
-    const captureAtriumProbe = () => {
+    const captureAtriumProbe = (room: ReturnType<typeof buildAtrium>) => {
       if (!mounted) return
       atriumEnv.capture(() => {
         const savedBg = scene.background
@@ -192,7 +232,7 @@ function ConnectedWorld({
         const savedExtVis = exterior.zone.visible
         const shopGroup = scene.getObjectByName('Connected NexTech')
         const savedShopVis = shopGroup?.visible
-        const savedAtrVis = atrium.group.visible
+        const savedAtrVis = room.group.visible
         const savedExtInt = extSun?.intensity ?? 0
         const savedIntInt = intSun?.intensity ?? 0
         const savedFillInt = intFill?.intensity ?? 0
@@ -209,7 +249,7 @@ function ConnectedWorld({
         scene.fog = null
         exterior.zone.visible = false
         if (shopGroup) shopGroup.visible = false
-        atrium.group.visible = true
+        room.group.visible = true
         if (extSun) extSun.intensity = 0
         if (intSun) intSun.intensity = 2.30
         if (intFill) intFill.intensity = 0.14
@@ -225,7 +265,7 @@ function ConnectedWorld({
           scene.fog = savedFog
           exterior.zone.visible = savedExtVis
           if (shopGroup && savedShopVis !== undefined) shopGroup.visible = savedShopVis
-          atrium.group.visible = savedAtrVis
+          room.group.visible = savedAtrVis
           if (extSun) extSun.intensity = savedExtInt
           if (intSun) intSun.intensity = savedIntInt
           if (intFill) intFill.intensity = savedFillInt
@@ -240,120 +280,90 @@ function ConnectedWorld({
       })
     }
 
-    const releaseGate = () => {
-      if (!mounted || settledNotified) return
-      settledNotified = true
-      atriumReadyRef.current = true
-      onAtriumReady()
-      invalidate()
-    }
-
-    const prepareAtrium = () => {
-      // Upload settled textures in small batches, then schedule the cube
-      // capture and shader preparation on separate frames before opening.
-      const textures = new Set<Texture>()
-      atrium.group.traverse(object => {
-        if (!(object instanceof Mesh)) return
-        const materials = Array.isArray(object.material) ? object.material : [object.material]
-        for (const material of materials) {
-          for (const value of Object.values(material)) {
-            if (value instanceof Texture && !value.isRenderTargetTexture) textures.add(value)
-          }
-        }
-      })
-      const pending = textures.values()
-      const upload = () => {
-        try {
-          for (let i = 0; i < 3; i++) {
-            const next = pending.next()
-            if (next.done) {
-              preparationFrame = window.requestAnimationFrame(capture)
-              return
-            }
-            gl.initTexture(next.value)
-          }
-          preparationFrame = window.requestAnimationFrame(upload)
-        } catch {
-          releaseGate()
-        }
-      }
-      const capture = () => {
-        // A slow optional asset may settle after the readiness timeout.
-        const z = player.transform.position[2]
-        if (settledNotified && z < 48 && z > 34 && player.speed > 0.05) {
-          preparationFrame = window.requestAnimationFrame(capture)
-          return
-        }
-        try {
-          captureAtriumProbe()
+    const buildInterior = (lightingData: Uint8Array<ArrayBuffer>) => {
+      if (!mounted) return
+      const room = buildAtrium(
+        anisotropy,
+        () => {
+          if (!mounted) return
+          probes.prepare(room.group)
           markReflectionDirty?.()
-          shadowNeedsRefresh = true
-          syncVisuals()
+          if (intSun?.castShadow) shadowNeedsRefresh = true
           invalidate()
-          preparationFrame = window.requestAnimationFrame(() => {
-            void gl.compileAsync(root, camera, scene).then(releaseGate, releaseGate)
-          })
-        } catch {
-          releaseGate()
-        }
-      }
-      preparationFrame = window.requestAnimationFrame(upload)
-    }
-
-    const atrium = buildAtrium(
-      anisotropy,
-      () => {
-        if (!mounted) return
-        probes.prepare(atrium.group)
-        markReflectionDirty?.()
-        if (intSun?.castShadow) shadowNeedsRefresh = true
-        invalidate()
-      },
-      {
-        connectedPortal: true,
-        connectedNexTech: true,
-        reflectionOptions: {
-          maxWidth: 512,
-          maxHeight: 340,
-          minIntervalMs: 32,
-          motionBudget: { maxWidth: 448, maxHeight: 300, intervalMs: 40 },
-          isEnabled: () => reflectorEnabled,
-          onDeferredFrame: delay => {
-            const deadline = performance.now() + delay
-            if (deadline >= settleDeadline) return
-            window.clearTimeout(settleTimer)
-            settleDeadline = deadline
-            settleTimer = window.setTimeout(() => {
-              settleTimer = undefined
-              settleDeadline = Infinity
-              if (mounted && reflectorEnabled) invalidate()
-            }, Math.ceil(delay))
+        },
+        {
+          lightingData,
+          shared: exterior.shared,
+          connectedPortal: true,
+          connectedNexTech: true,
+          reflectionOptions: {
+            maxWidth: 512,
+            maxHeight: 340,
+            minIntervalMs: 32,
+            motionBudget: { maxWidth: 448, maxHeight: 300, intervalMs: 40 },
+            isEnabled: () => reflectorEnabled,
+            onDeferredFrame: delay => {
+              const deadline = performance.now() + delay
+              if (deadline >= settleDeadline) return
+              window.clearTimeout(settleTimer)
+              settleDeadline = deadline
+              settleTimer = window.setTimeout(() => {
+                settleTimer = undefined
+                settleDeadline = Infinity
+                if (mounted && reflectorEnabled) invalidate()
+              }, Math.ceil(delay))
+            },
+          },
+          onResourcesReady() {
+            if (!mounted) return
+            stopPreparation = prepareForView(gl, scene, camera, room.group, () => {
+              captureAtriumProbe(room)
+              markReflectionDirty?.()
+              shadowNeedsRefresh = true
+              syncVisuals()
+            }, () => {
+              atriumReadyRef.current = true
+              onAtriumReady()
+              syncVisuals()
+              invalidate()
+            }, fail)
           },
         },
-        onResourcesReady: prepareAtrium,
-      },
-    )
-    markReflectionDirty = atrium.markReflectionDirty
-    reflectionDirtyRef.current = atrium.markReflectionDirty
-    updateWaterRef.current = atrium.updateFountain
+      )
+      markReflectionDirty = room.markReflectionDirty
+      reflectionDirtyRef.current = room.markReflectionDirty
+      updateWaterRef.current = room.updateFountain
 
-    atrium.updateFountain(elapsedRef.current)
-    const signs = createAtriumSigns(anisotropy, true)
-    if (signs) atrium.group.add(signs.mesh)
-    // The shared lantern stays present even when the portal culls the interior.
-    root.add(atrium.group, atrium.lantern)
-    probes.prepare(atrium.group)
-    probes.prepare(atrium.lantern)
+      room.updateFountain(elapsedRef.current)
+      atrium = room
+      room.group.visible = false
+      advertising.current = room.group.getObjectByName('Campaign screens') ?? null
+      if (advertising.current) advertising.current.visible = false
+      signs = createAtriumSigns(anisotropy, true)
+      if (signs) room.group.add(signs.mesh)
+      // The shared lantern stays present even when the portal culls the interior.
+      root.add(room.group, room.lantern)
+      probes.prepare(room.group)
+      probes.prepare(room.lantern)
+    }
+    startInterior.current = () => {
+      if (stopBake) return
+      try { stopBake = bakeLighting(buildInterior, fail) } catch { fail() }
+    }
 
     const releaseDaylight = loadExteriorDaylight(scene, gl, invalidate, {
+      onError: fail,
       onSkyReady: texture => {
         if (!mounted) return
         sky.setExterior(texture)
+        skyReady = true
+        checkPlaza()
         syncVisuals()
       },
       onEnvironmentReady: texture => {
         if (!mounted) return
         exteriorEnvTex = texture
+        checkPlaza()
         syncVisuals()
       },
     })
@@ -364,7 +374,7 @@ function ConnectedWorld({
     const syncVisuals = (force = true) => {
       if (!mounted) return
       camera.updateMatrixWorld()
-      const lightingZ = player.transform.position[2]
+      const lightingZ = followingPlayer.current ? player.transform.position[2] : camera.position.z
       if (force || lastLightingZ !== lightingZ || !lastView.equals(camera.matrixWorld) || !lastProjection.equals(camera.projectionMatrix)) {
         lastLightingZ = lightingZ
         lastView.copy(camera.matrixWorld)
@@ -377,17 +387,19 @@ function ConnectedWorld({
         const portalVisible = scratchFrustum.intersectsBox(portalFrustumBox)
         const vestibuleVisible = scratchFrustum.intersectsBox(exteriorShellFrustumBox)
 
-        const showOutdoors = camZ >= 36.0 || camY >= 5.5 || portalVisible
+        const showOutdoors = camZ >= 36.0 || (camY >= 5.5 && camZ >= 27) || portalVisible
         for (const grp of exterior.outdoorGroups) grp.visible = showOutdoors
-        exterior.zone.visible = camZ >= 36.0 || camY >= 5.5 || vestibuleVisible
+        exterior.zone.visible = camZ >= 36.0 || (camY >= 5.5 && camZ >= 27) || vestibuleVisible
 
         // From inside the room, the atrium only contributes through the glazed
         // east storefront. Keep it in view on return and when looking backwards.
         const insideShop = camera.position.x < -30.24 && camera.position.x > -50.25 && camZ > -29.25 && camZ < -10.75
-        const showAtrium = (camZ <= 47.0 || portalVisible) &&
+        const showAtrium = atriumReadyRef.current && (camZ <= 47.0 || portalVisible) &&
           (!insideShop || scratchFrustum.intersectsBox(shopFrontageFrustumBox))
-        if (atrium.group.visible !== showAtrium) shadowNeedsRefresh = true
-        atrium.group.visible = showAtrium
+        if (atrium && atrium.group.visible !== showAtrium) {
+          shadowNeedsRefresh = true
+          atrium.group.visible = showAtrium
+        }
         atriumVisibleRef.current = showAtrium
         reflectorEnabled = showAtrium && (camZ <= 43.0 || portalVisible)
 
@@ -395,7 +407,9 @@ function ConnectedWorld({
         scene.fog = exteriorFog
         const atriumEnvTex = atriumEnv.getTexture()
         scene.environment = exteriorEnvTex ?? atriumEnvTex
-        scene.environmentIntensity = 1
+        const approach = 1 - MathUtils.smoothstep(camZ, 70, 84)
+        scene.environmentIntensity = MathUtils.lerp(0.84 + 0.18 * approach, 1, interiorBlend)
+        if (glass) glass.envMapIntensity = 2.4 + 0.5 * approach
         probes.interior.value = atriumEnvTex ?? scene.environment
 
         gl.toneMappingExposure = MathUtils.lerp(1.04, 1.0, interiorBlend)
@@ -403,9 +417,9 @@ function ConnectedWorld({
         if (hemi) {
           hemi.color.lerpColors(exteriorHemiSky, atriumHemiSky, interiorBlend)
           hemi.groundColor.lerpColors(exteriorHemiGround, atriumHemiGround, interiorBlend)
-          hemi.intensity = MathUtils.lerp(0.55, 0.48, interiorBlend)
+          hemi.intensity = MathUtils.lerp(0.46, 0.48, interiorBlend)
         }
-        const exteriorIntensity = 2.65 * (1 - interiorBlend)
+        const exteriorIntensity = 3.6 * (1 - interiorBlend)
         const atriumIntensity = 2.30 * interiorBlend
         const nextExteriorActive = exteriorIntensity > 0.05
         const nextAtriumActive = atriumIntensity > 0.05
@@ -459,16 +473,15 @@ function ConnectedWorld({
     syncVisualsRef.current = syncVisuals
 
     syncVisuals()
-    // Optional scenery can fail to download. Open the route after a bounded
-    // wait without forcing a cube capture on the crossing frame.
-    const safetyTimer = window.setTimeout(releaseGate, 12000)
-
     invalidate()
 
     return () => {
       mounted = false
-      window.clearTimeout(safetyTimer)
-      window.cancelAnimationFrame(preparationFrame)
+      gl.domElement.removeEventListener('webglcontextlost', fail)
+      startInterior.current = null
+      advertising.current = null
+      stopBake?.()
+      stopPreparation?.()
       prepareMaterialsRef.current = null
       reflectionDirtyRef.current = null
       if (settleTimer !== undefined) window.clearTimeout(settleTimer)
@@ -478,11 +491,12 @@ function ConnectedWorld({
       updateWaterRef.current = null
       root.removeFromParent()
       signs?.dispose()
-      atrium.dispose()
+      atrium?.dispose()
       atriumEnv.dispose()
       sky.dispose()
       atriumSky.dispose()
       releaseDaylight()
+      surfacesRef.current = null
       exterior.dispose()
       scene.background = prevBg
       scene.fog = prevFog
@@ -491,18 +505,36 @@ function ConnectedWorld({
       gl.toneMappingExposure = prevExposure
       gl.shadowMap.autoUpdate = prevShadowAuto
     }
-  }, [atriumReadyRef, doorRevisionRef, get, onAtriumReady, player, reflectionDirtyRef])
+  }, [atriumReadyRef, doorRevisionRef, fail, get, onAtriumReady, player, reflectionDirtyRef, surfacesRef])
 
   useLayoutEffect(() => {
-    if (characterModel) prepareMaterialsRef.current?.(characterModel)
-  }, [characterModel])
+    if (prepare) startInterior.current?.()
+  }, [prepare])
 
-  useEffect(() => {
-    if (animateWater) get().invalidate()
-  }, [animateWater, get])
+  useLayoutEffect(() => {
+    if (!characterModel) return
+    // The rig is attached on its own layer while the camera is outside.
+    intSunRef.current?.shadow.camera.layers.disable(characterLayer)
+    prepareMaterialsRef.current?.(characterModel)
+    if (!atriumReady) return
+    const { gl, scene, camera } = get()
+    return prepareForView(gl, scene, camera, characterModel, () => {}, () => setRigReady(true), fail)
+  }, [atriumReady, characterModel, fail, get])
 
-  useFrame(({ invalidate }, delta) => {
-    if (paused) return
+  useLayoutEffect(() => {
+    followingPlayer.current = playing && !touring
+    if (advertising.current) advertising.current.visible = playing
+    if (playing && intSunRef.current) {
+      const shadow = intSunRef.current.shadow
+      if (touring) shadow.camera.layers.disable(characterLayer)
+      else shadow.camera.layers.enable(characterLayer)
+      shadow.needsUpdate = true
+    }
+    get().invalidate()
+  }, [playing, touring, get])
+
+  useFrame((_, delta) => {
+    if (paused || !playing || touring) return
     if (doorsRef.current) {
       doorsRef.current.update(player.transform, delta)
       doorRevisionRef.current = doorsRef.current.revision
@@ -513,19 +545,41 @@ function ConnectedWorld({
       onPrepareShop()
     }
     onZoneChange(z > 45 ? 'exterior' : z >= 40 ? 'vestibule' : inNexTech(player.transform.position) ? 'nextech' : 'atrium')
-    if (animateWater && updateWaterRef.current && atriumVisibleRef.current) {
-      elapsedRef.current += Math.min(0.05, Math.max(0, delta))
-      updateWaterRef.current(elapsedRef.current)
-      invalidate()
-    }
   }, -3)
 
-  useFrame(() => {
-    if (!paused) syncVisualsRef.current?.(false)
-  }, 0)
+  // Let the fountain settle after a short wake. A stationary camera can
+  // sleep completely, even when looking straight at the water.
+  const lastView = useRef(new Matrix4())
+  const tail = useRef(0)
+  useFrame(({ camera, invalidate }, delta) => {
+    if (paused) return
+    syncVisualsRef.current?.(false)
+    if (!animateWater || !atriumVisibleRef.current || camera.position.z > 47) return
+    if (!lastView.current.equals(camera.matrixWorld)) {
+      lastView.current.copy(camera.matrixWorld)
+      tail.current = 2.5
+    }
+    if (tail.current > 0) {
+      const dt = Math.min(0.05, delta)
+      elapsedRef.current += dt * MathUtils.smoothstep(tail.current, 0, 0.75)
+      tail.current = Math.max(0, tail.current - dt)
+      updateWaterRef.current?.(elapsedRef.current)
+      invalidate()
+    }
+  })
+
+  const revealCharacter = useCallback((visible: boolean) => {
+    if (!intSunRef.current) return
+    if (visible) intSunRef.current.shadow.camera.layers.enable(characterLayer)
+    else intSunRef.current.shadow.camera.layers.disable(characterLayer)
+    intSunRef.current.shadow.needsUpdate = true
+  }, [])
 
   return (
     <>
+      {!playing && <ArrivalScene track={track} present={present} enter={enter} reducedMotion={reducedMotion}
+        doors={doorsRef} onReveal={revealCharacter} plazaReady={plazaReady} atriumReady={atriumReady}
+        characterReady={rigReady || characterFailed} firstPerson={characterFailed} />}
       <mesh rotation-x={-Math.PI / 2} position-y={-0.25} receiveShadow>
         <planeGeometry args={[2400, 2400]} />
         <meshStandardMaterial color="#c1bcb1" roughness={1} />
@@ -536,9 +590,9 @@ function ConnectedWorld({
           ref={extSunRef}
           name="exterior-sun"
           castShadow
-          position={sunlightPosition}
-          intensity={2.65}
-          color="#fff1df"
+          position={[-107, 59, 86]}
+          intensity={3.6}
+          color="#ffd2a0"
           shadow-camera-left={-80}
           shadow-camera-right={103}
           shadow-camera-top={77}
@@ -579,23 +633,32 @@ function ConnectedWorld({
   )
 }
 
-export default function MallExperience({ products }: { products: readonly ProductDefinition[] }) {
+export default function MallExperience({ products, settings, menuOpen, discovering, track, prepare, playing, present, enter, fail }:
+  ArrivalProps & HeaderControls & { products: readonly ProductDefinition[]; discovering: boolean }) {
   const { getProductView } = useCommerce()
-  const [perspective, setPerspective] = useState<PlayerPerspective>('third-person')
+  const [preferredView, setPerspective] = useState<PlayerPerspective | null>(null)
   const [pointerLockMode, setPointerLockMode] = useState(false)
   const [pointerLocked, setPointerLocked] = useState(false)
+  const [quality, setQuality] = useState<Graphics>('Auto')
+  const [showHelp, setShowHelp] = useState(true)
   const [atriumReady, setAtriumReady] = useState(false)
 
-  const [player] = useState(() => createPlayerLocomotion(exteriorLayout.spawn))
-  const [look] = useState(() => createPlayerLook(exteriorLayout.spawn.yaw))
+  const [player] = useState(() => createPlayerLocomotion(atriumSpawn))
+  const [look] = useState(() => {
+    const initial = createPlayerLook(atriumSpawn.yaw)
+    initial.restore(arrivalLook)
+    return initial
+  })
   const [atriumBoundaries] = useState(() => createAtriumBoundaries(true))
   const sectionRef = useRef<HTMLElement>(null)
   const touchControls = useRef<HTMLDivElement>(null)
-  const character = useCharacterAsset(nexTechCharacterUrl)
+  const character = useCharacterAsset(prepare ? nexTechCharacterUrl : null)
+  const perspective = preferredView ?? (character?.failed ? 'first-person' : 'third-person')
   const doorRevisionRef = useRef(0)
   const atriumReadyRef = useRef(false)
   const lastZoneRef = useRef<MallZone>('exterior')
 
+  const surfacesRef = useRef<SharedSurfaces | null>(null)
   const [prepareShop, setPrepareShop] = useState(false)
   const [shop, setShop] = useState<ConnectedShop | null>(null)
   const shopRef = useRef<ConnectedShop | null>(null)
@@ -674,6 +737,40 @@ export default function MallExperience({ products }: { products: readonly Produc
     requestAnimationFrame(() => sectionRef.current?.querySelector('canvas')?.focus({ preventScroll: true }))
   }, [look, player, setInspectionPhase])
 
+  const [tour, setTour] = useState<TourRequest | null>(null)
+  const [settled, setSettled] = useState<TourRequest | null>(null)
+  const veil = useRef<HTMLDivElement>(null)
+  const setLight = useCallback((opacity: number) => {
+    if (veil.current) veil.current.style.opacity = String(opacity)
+  }, [])
+  const requested = discovering && playing && phase === 'walking'
+  const [wasRequested, setWasRequested] = useState(false)
+  // A hash change can arrive before the rig is ready or during inspection.
+  // Keep one flight alive until it has returned the camera to the player.
+  if (requested !== wasRequested) {
+    setWasRequested(requested)
+    if (requested) {
+      const store = atriumDirectoryStores.find(item => item.status === 'showroom-preview') ?? atriumDirectoryStores[0]
+      setPrepareShop(true)
+      setTour({ store, mode: 'browse' })
+    } else if (tour) setTour({ ...tour, mode: 'return' })
+  }
+
+  useLayoutEffect(() => {
+    if (discovering && playing && phase !== 'walking') returnToMall()
+    if (requested) player.stop()
+  }, [requested, discovering, playing, phase, player, returnToMall])
+
+  const finishTour = useCallback((arrival?: ReturnType<typeof showroomArrival>) => {
+    if (arrival) {
+      player.restore(arrival.player)
+      look.restore(arrival.look)
+    }
+    setTour(null)
+    if (location.hash === '#discover') location.replace('#explore')
+    requestAnimationFrame(() => sectionRef.current?.querySelector('canvas')?.focus({ preventScroll: true }))
+  }, [look, player])
+
   const reducedMotion = useSyncExternalStore(subscribeMotion, () => motionPreference.matches)
   const visible = useSyncExternalStore(subscribeVisibility, () => document.visibilityState === 'visible')
   const animateWater = !reducedMotion && visible
@@ -739,6 +836,7 @@ export default function MallExperience({ products }: { products: readonly Produc
 
 
   useEffect(() => {
+    if (!playing || menuOpen || tour) return
     function switchPerspective(event: KeyboardEvent) {
       if (
         phaseRef.current !== 'walking' ||
@@ -758,11 +856,27 @@ export default function MallExperience({ products }: { products: readonly Produc
       ) {
         return
       }
-      setPerspective(value => (value === 'third-person' ? 'first-person' : 'third-person'))
+      setPerspective(perspective === 'third-person' ? 'first-person' : 'third-person')
     }
     window.addEventListener('keydown', switchPerspective)
     return () => window.removeEventListener('keydown', switchPerspective)
-  }, [])
+  }, [playing, menuOpen, perspective, tour])
+
+  const walking = playing && phase === 'walking' && !menuOpen && !tour
+  useEffect(() => {
+    if (!walking || !showHelp) return
+    const hide = () => setShowHelp(false)
+    const moved = (event: KeyboardEvent) => {
+      if (/^(Key[WASDV]|Arrow)/.test(event.code)) hide()
+    }
+    const stage = sectionRef.current
+    stage?.addEventListener('pointerdown', hide)
+    window.addEventListener('keydown', moved)
+    return () => {
+      stage?.removeEventListener('pointerdown', hide)
+      window.removeEventListener('keydown', moved)
+    }
+  }, [showHelp, walking])
 
   const showStudio = phase === 'inspection' || phase === 'leaving'
   const hoveredCommerce = hoveredSelection ? getProductView(hoveredSelection.productId) : null
@@ -775,7 +889,9 @@ export default function MallExperience({ products }: { products: readonly Produc
     <section
       ref={sectionRef}
       className="mall-view"
-      aria-labelledby="mall-title"
+      aria-label="MallVerse"
+      aria-hidden={!playing}
+      data-graphics={quality}
       data-atrium-ready={atriumReady ? 'true' : 'false'}
       data-perspective={perspective}
       data-zone="exterior"
@@ -783,39 +899,13 @@ export default function MallExperience({ products }: { products: readonly Produc
       data-nextech-ready={!!shop}
       data-nextech-products={shop?.displays.size ?? 0}
     >
-      <div className="mall-header">
-        <h1 id="mall-title">Explore MallVerse</h1>
-        <div className="mall-controls">
-          <div className="mall-views" role="group" aria-label="Player perspective">
-            {(['third-person', 'first-person'] as const).map(mode => (
-              <button
-                key={mode}
-                type="button"
-                disabled={phase !== 'walking'}
-                aria-pressed={perspective === mode}
-                onClick={event => {
-                  setPerspective(mode)
-                  if (event.detail > 0) event.currentTarget.blur()
-                }}
-              >
-                {mode === 'third-person' ? 'Third Person' : 'First Person'}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="mall-pointer-btn"
-            disabled={phase !== 'walking'}
-            aria-pressed={pointerLockMode}
-            onClick={event => {
-              setPointerLockMode(v => !v)
-              if (event.detail > 0) event.currentTarget.blur()
-            }}
-          >
-            {pointerLocked ? 'Mouse Look (Esc)' : pointerLockMode ? 'Click View to Lock' : 'Mouse Look'}
-          </button>
-        </div>
-      </div>
+      {playing && settings && !tour && phase === 'walking' && (
+        <MallMenu settings={settings} perspective={perspective} onPerspective={setPerspective}
+          pointerLock={pointerLockMode} onPointerLock={setPointerLockMode} quality={quality} onQuality={setQuality} />
+      )}
+      {walking && showHelp && <p className="mall-hint zone-keyboard-help">
+        <kbd>WASD</kbd> Move <span>·</span> Drag to look <span>·</span> <kbd>V</kbd> Camera
+      </p>}
 
       <div
         className="mall-stage"
@@ -823,78 +913,78 @@ export default function MallExperience({ products }: { products: readonly Produc
         aria-label="Explore MallVerse Exterior, Grand Atrium and NexTech"
         data-product-hover={!!hoverName}
       >
-        {!atriumReady && (
-          <div className="mall-status-pill" role="status">
-            Preparing Grand Atrium…
-          </div>
-        )}
-        <MallErrorBoundary>
-          <Canvas
-            shadows="percentage"
-            frameloop="demand"
-            dpr={[1, 1.5]}
-            camera={{ near: 0.12, far: 2000 }}
-            gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1.04 }}
-            fallback={<MallFallback />}
-          >
-            <ConnectedWorld
+        <Canvas
+          shadows="percentage"
+          frameloop="demand"
+          dpr={graphics[quality]}
+          camera={{ near: 0.12, far: 2000 }}
+          gl={{ toneMapping: NeutralToneMapping, toneMappingExposure: 1.04 }}
+        >
+          <ConnectedWorld
+            track={track} prepare={prepare} playing={playing} present={present} enter={enter} fail={fail}
+            atriumReady={atriumReady} characterFailed={!!character?.failed} reducedMotion={reducedMotion}
+            player={player}
+            surfacesRef={surfacesRef} touring={!!tour}
+            animateWater={animateWater && !tour}
+            characterModel={character?.asset?.model}
+            onAtriumReady={handleAtriumReady}
+            onZoneChange={handleZoneChange}
+            onPrepareShop={handlePrepareShop}
+            reflectionDirtyRef={reflectionDirtyRef}
+            paused={showStudio}
+            doorRevisionRef={doorRevisionRef}
+            atriumReadyRef={atriumReadyRef}
+          />
+          <PlayerMovementControls
+            player={player}
+            look={look}
+            enabled={walking}
+            perspective={perspective}
+            readBoundaries={readMovementBounds}
+            boundaryVersion={readBoundaryVersion}
+            touchControls={touchControls}
+          />
+          <MallPlayerCamera
+            player={player.transform}
+            look={look}
+            perspective={perspective}
+            pointerLockMode={pointerLockMode}
+            onPointerLockChange={setPointerLocked}
+            getExtraCameraBounds={getExtraCameraBounds}
+            enabled={walking}
+          />
+          {tour && <TourCamera request={tour} reducedMotion={reducedMotion} perspective={perspective}
+            onLight={setLight} onRest={setSettled} onExit={finishTour} />}
+          {character?.asset && (
+            <PlayerCharacter
+              asset={character.asset}
               player={player}
-              animateWater={animateWater}
-              characterModel={character?.asset?.model}
-              onAtriumReady={handleAtriumReady}
-              onZoneChange={handleZoneChange}
-              onPrepareShop={handlePrepareShop}
-              reflectionDirtyRef={reflectionDirtyRef}
-              paused={showStudio}
-              doorRevisionRef={doorRevisionRef}
-              atriumReadyRef={atriumReadyRef}
+              paused={!playing || showStudio || !!tour}
+              roomName={worldRootName}
+              lightingName={unifiedLightingName}
             />
-            <PlayerMovementControls
-              player={player}
-              look={look}
-              enabled={phase === 'walking'}
-              perspective={perspective}
-              readBoundaries={readMovementBounds}
-              boundaryVersion={readBoundaryVersion}
-              touchControls={touchControls}
-            />
-            <MallPlayerCamera
-              player={player.transform}
-              look={look}
-              perspective={perspective}
-              pointerLockMode={pointerLockMode}
-              onPointerLockChange={setPointerLocked}
-              getExtraCameraBounds={getExtraCameraBounds}
-              enabled={phase === 'walking'}
-            />
-            {character?.asset && (
-              <PlayerCharacter
-                asset={character.asset}
-                player={player}
-                paused={showStudio}
-                roomName={worldRootName}
-                lightingName={unifiedLightingName}
-              />
-            )}
-            {!shop && <mesh position={[nexTechEntrance[0] - 0.08, 2.25, nexTechEntrance[2]]}>
-              <boxGeometry args={[0.12, 4.5, 18]} />
-              <meshStandardMaterial color="#322f2d" roughness={0.85} />
-            </mesh>}
-            {prepareShop && <ShopLoadBoundary onError={handleShopError}>
-              <Suspense fallback={null}>
-                <ConnectedNexTech player={player.transform} products={products} onReady={handleShopReady}
-                  onStatus={setShopStatus} onChanged={handleShopChanged} pausePreparation={pausePreparation} />
-              </Suspense>
-            </ShopLoadBoundary>}
-            <MallProductPicking shop={shop} player={player.transform} enabled={phase === 'walking'}
-              pointerLockPending={pointerLockMode && !pointerLocked} onHover={handleHover} onNearby={handleNearby} onSelect={selectProduct} />
-            <MallProductApproach shop={shop} selection={inspection?.selection ?? null} phase={phase}
-              onArrive={finishApproach} onRestore={restorePlayer} reducedMotion={reducedMotion} />
-            <MallProductStudio warm={!!shop} active={showStudio} session={inspection?.studio ?? null} onError={setStudioError} />
-          </Canvas>
-        </MallErrorBoundary>
-        <PlayerTouchControls controlsRef={touchControls} enabled={phase === 'walking'} />
-        {phase === 'walking' && hoverHint && <p className="mall-status-pill mall-product-hint">{hoverHint}</p>}
+          )}
+          {!shop && <mesh position={[nexTechEntrance[0] - 0.08, 2.25, nexTechEntrance[2]]}>
+            <boxGeometry args={[0.12, 4.5, 18]} />
+            <meshStandardMaterial color="#322f2d" roughness={0.85} />
+          </mesh>}
+          {prepareShop && <ShopLoadBoundary onError={handleShopError}>
+            <Suspense fallback={null}>
+              <ConnectedNexTech surfacesRef={surfacesRef} player={player.transform} products={products} onReady={handleShopReady}
+                onStatus={setShopStatus} onChanged={handleShopChanged} pausePreparation={pausePreparation} />
+            </Suspense>
+          </ShopLoadBoundary>}
+          <MallProductPicking shop={shop} player={player.transform} enabled={walking}
+            pointerLockPending={pointerLockMode && !pointerLocked} onHover={handleHover} onNearby={handleNearby} onSelect={selectProduct} />
+          <MallProductApproach shop={shop} selection={inspection?.selection ?? null} phase={phase}
+            onArrive={finishApproach} onRestore={restorePlayer} reducedMotion={reducedMotion} />
+          <MallProductStudio warm={!!shop} active={showStudio} session={inspection?.studio ?? null} onError={setStudioError} />
+        </Canvas>
+        <div ref={veil} className="tour-light" aria-hidden="true" />
+        {tour && <TourControls request={tour} change={setTour} settled={settled === tour}
+          menuOpen={menuOpen} shopReady={!!shop} shopStatus={shopStatus} />}
+        <PlayerTouchControls controlsRef={touchControls} enabled={walking} />
+        {walking && hoverHint && <p className="mall-status-pill mall-product-hint">{hoverHint}</p>}
         {(phase === 'approaching' || phase === 'fading') && inspection && (
           <button className="mall-inspection-cancel" ref={cancelButton} onClick={returnToMall}>Cancel inspection</button>
         )}
@@ -905,7 +995,7 @@ export default function MallExperience({ products }: { products: readonly Produc
         )}
       </div>
 
-      {phase === 'walking' && nearby.length > 0 && <div className="mall-controls mall-nearby" aria-label="Nearby displays">
+      {walking && nearby.length > 0 && <div className="mall-controls mall-nearby" aria-label="Nearby displays">
         {nearby.map(({ selection, product }) => {
           const commerce = getProductView(product.id, product.storeId)
           const label = commerce.name ?? product.name
@@ -919,19 +1009,9 @@ export default function MallExperience({ products }: { products: readonly Produc
           )
         })}
       </div>}
-      {phase === 'walking' && prepareShop && (!shop || shopStatus) &&
-        <p className="mall-shop-status" role="status">{shopStatus}</p>}
-      <div className="mall-caption">
-        <p>
-          {pointerLocked ? 'Move mouse to look · Esc unlocks' : 'Drag to look'}
-          {perspective === 'third-person' && ' · Scroll or pinch to zoom'} · V switches perspective
-          <span className="zone-keyboard-help"> · WASD or arrows to move · Shift to sprint</span>
-          <span className="zone-touch-help"> · Use the joystick to move · Hold Sprint to run</span>
-        </p>
-        <p>Exterior · Grand Atrium · NexTech</p>
-      </div>
-      {character?.failed && (
-        <p role="status">Character unavailable. Movement and camera controls are active.</p>
+      {walking && shopStatus && <p className="mall-shop-status" role="status">{shopStatus}</p>}
+      {walking && character?.failed && (
+        <p role="status" className="mall-shop-status">Character unavailable. You can explore in first person.</p>
       )}
     </section>
   )

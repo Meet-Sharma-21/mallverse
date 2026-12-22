@@ -1,29 +1,8 @@
 .showcase {
   min-height: 100svh;
-  padding: 0 clamp(1rem, 5vw, 5rem) 2.5rem;
+  padding: var(--site-height) clamp(1rem, 5vw, 5rem) 2.5rem;
   background: #141515;
 }
-
-.masthead {
-  max-width: 84rem;
-  margin: auto;
-  padding: 1.35rem 0;
-  border-bottom: 1px solid #383837;
-  font-size: 1.45rem;
-  font-weight: 550;
-  letter-spacing: -0.065em;
-}
-
-.masthead span { color: #dabd91; }
-.masthead .home-link { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; }
-.masthead .home-link svg { margin-right: 0.5rem; }
-.masthead .home-link:focus-visible { outline: 2px solid #e7c99f; outline-offset: 4px; }
-
-.masthead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
-.masthead nav { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.masthead button { cursor: pointer; border: 1px solid transparent; border-radius: 2rem; background: transparent; color: #c3beb7; font: 500 0.88rem system-ui, sans-serif; padding: 0.5rem 0.85rem; min-height: 44px; }
-.masthead button[aria-pressed="true"] { color: #f4e1c4; background: #2b2722; border-color: #8c785c; }
-.masthead button:focus-visible { outline: 2px solid #e7c99f; outline-offset: 2px; }
 
 .product-picker {
   max-width: 84rem;

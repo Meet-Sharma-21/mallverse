@@ -162,10 +162,13 @@ export function loadExteriorMaterials(materials: ReadonlyMap<Finish, MeshStandar
       })
   }
 
-  return () => {
-    disposed = true
-    for (const texture of owned) texture.dispose()
-    owned.clear()
-    pending.clear()
+  return {
+    pending,
+    dispose() {
+      disposed = true
+      for (const texture of owned) texture.dispose()
+      owned.clear()
+      pending.clear()
+    },
   }
 }

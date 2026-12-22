@@ -39,10 +39,12 @@ function isAbortError(error: unknown): boolean {
 
 export function CommerceProvider({
   children,
+  enabled = true,
   knownDescriptors = productCatalogue,
   source = defaultCatalogueSource,
 }: {
   children: ReactNode
+  enabled?: boolean
   knownDescriptors?: readonly ProductDefinition[]
   source?: CommerceCatalogueSource
 }) {
@@ -101,6 +103,7 @@ export function CommerceProvider({
   }, [refresh])
 
   useEffect(() => {
+    if (!enabled) return
     const onOffline = () => refresh.setOnline(false)
     const onOnline = () => refresh.setOnline(true)
     const handleRefresh = (event: 'refresh' | 'offline') => {
@@ -127,7 +130,7 @@ export function CommerceProvider({
       activeControllerRef.current?.abort()
       activeControllerRef.current = null
     }
-  }, [dispatchLoad, refresh])
+  }, [dispatchLoad, enabled, refresh])
 
   const retry = useCallback(() => {
     if (!activeControllerRef.current) refresh.refresh()

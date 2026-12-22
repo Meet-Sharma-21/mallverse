@@ -260,6 +260,10 @@ This document records the sources, licences and usage permissions of third-party
 - Intended usage: NexTech computer monitor display and product inspection
 - Visual quality validation: Pending
 
+### Digital Boutique gallery renders
+
+On 21 December 2026, MallVerse rendered the eight standard CC0 electronics models listed above in its existing product studio. The gallery files in `frontend/src/commerce/gallery/` use each source asset ID with the suffix `-face.webp`, `-turn.webp` or `-reverse.webp`. Each is a 1440 × 1440 WebP. The camera angles are 0°, −58° and 164° relative to the product front. These 24 images use the original models and materials. No premium preview content was used.
+
 ## Asset 011 — Man in T-Shirt and Jeans
 
 - Asset ID: CHAR-001
