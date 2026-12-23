@@ -3,6 +3,11 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+// libpq treats non-positive timeouts as unbounded. Cache only a validated integer.
+$connectTimeout = env('DB_CONNECT_TIMEOUT');
+$connectTimeout = is_string($connectTimeout) && preg_match('/\A(?:[2-9]|10)\z/', $connectTimeout)
+    ? (int) $connectTimeout : 3;
+
 return [
 
     /*
@@ -97,6 +102,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'options' => [PDO::ATTR_TIMEOUT => $connectTimeout],
         ],
 
         'sqlsrv' => [

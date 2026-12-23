@@ -63,7 +63,25 @@ Each API request receives a fresh lowercase UUIDv4 in 32-character hex form as `
 
 Missing routes use `404 http_404`, unsupported methods use `405 http_405` with `Allow: GET`, validation failures use `422 invalid_request`, and unexpected failures use `500 internal_error`. Health endpoints take no validated inputs. Tests exercise validation and exceptions on temporary routes. Logs for unexpected API exceptions include the generated ID and error class only.
 
-Laravel's route list includes implicit HEAD. The browser policy returns 405 for HEAD and OPTIONS on health paths to match FastAPI. Laravel normalizes trailing slashes while FastAPI normally redirects to the canonical URL. Laravel's connection timeout depends on the installed PDO/libpq settings. FastAPI explicitly sets three-second connection and statement timeouts.
+Laravel's route list includes implicit HEAD. The browser policy returns 405 for HEAD and OPTIONS on health paths to match FastAPI. Laravel normalizes trailing slashes while FastAPI normally redirects to the canonical URL.
+
+## PostgreSQL connection timeout
+
+The same default applies locally, in testing and in production. Set `DB_CONNECT_TIMEOUT` only to override **3 seconds**. Use whole decimal seconds from `2` to `10` without padding. Missing, malformed, zero, negative or out-of-range values use 3. Keep `DB_URL` empty and use the existing separate connection settings.
+
+Laravel passes the integer as `PDO::ATTR_TIMEOUT` when opening PostgreSQL connections. PHP 8.4's PDO PostgreSQL driver otherwise supplies its own 30-second `connect_timeout`, overriding the libpq environment default. Setting `PGCONNECT_TIMEOUT` alone is insufficient. See the [driver source](https://github.com/php/php-src/blob/PHP-8.4/ext/pdo_pgsql/pgsql_driver.c) and [libpq connection parameters](https://www.postgresql.org/docs/current/libpq-connect.html).
+
+The budget applies per host/address during connection establishment. Multiple addresses, DNS resolution, TLS negotiation and driver or framework reconnect behavior can affect total elapsed time. No application retry or backend fallback was added. Recheck the driver on each hosting runtime. A PostgreSQL statement timeout bounds statement execution, a lock timeout bounds individual lock waits and an HTTP timeout bounds a client or gateway wait. This option changes none of those. FastAPI separately sets a three-second statement timeout.
+
+For a cached release, supply the setting before building the configuration cache. Rebuild that cache and recycle long-lived workers after changing it. Existing open connections keep their original behavior. For unexpected delays, check the effective `database.connections.pgsql.options` timeout integer without dumping configuration, then inspect DNS, TLS and connection attempts. A fast refusal alone does not verify a stalled handshake. Liveness stays available during a database outage. Readiness should return 503 with `service_not_ready` and recover on a subsequent successful connection. Use the request ID for diagnostics.
+
+From `backend-laravel/`, with PHP 8.4 and the guarded testing environment, run the read-only checks below. The timeout test briefly listens on an ephemeral loopback port and leaves the PostgreSQL server running.
+
+```sh
+PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=4000' \
+  vendor/bin/phpunit --do-not-cache-result tests/Feature/PostgresTimeoutTest.php \
+  tests/Feature/ApiContractTest.php tests/Feature/DatabaseSafetyTest.php tests/Feature/TestEnvironmentGuardTest.php
+```
 
 ## Customer browser policy
 
