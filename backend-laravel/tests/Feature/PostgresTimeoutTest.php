@@ -71,7 +71,7 @@ final class PostgresTimeoutTest extends TestCase
         try {
             $port = explode(':', stream_socket_get_name($listener, false))[1];
             config(['database.connections.pgsql' => array_replace($original, [
-                'port' => $port, 'password' => bin2hex(random_bytes(16)), 'options' => $this->postgresOptions('2'),
+                'host' => '127.0.0.1', 'url' => null, 'port' => $port, 'password' => bin2hex(random_bytes(16)), 'options' => $this->postgresOptions('2'),
             ])]);
             DB::purge('pgsql');
             $this->get('/api/v1/health/live')->assertOk()->assertExactJson(['status' => 'live']);

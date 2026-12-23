@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Customer\AuthLimiter;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\CustomerTestCase;
 
@@ -113,6 +114,23 @@ final class CustomerPolicyTest extends CustomerTestCase
         $this->get('/api/v1/malls')->assertOk();
         $this->travel(61)->seconds();
         $this->postJson(self::ROOT.'register', [], self::HEADERS)->assertStatus(422);
+    }
+
+    public function test_trusted_edge_preserves_per_client_address_limits(): void
+    {
+        $origin = 'https://shop.example.com';
+        config([
+            'app.env' => 'production', 'app.url' => $origin, 'customer.secure' => true,
+            'network.proxies' => '192.0.2.20', 'cors.allowed_origins' => [$origin],
+        ]);
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.20']);
+        $headers = ['Origin' => $origin, 'X-Forwarded-Proto' => 'https', 'X-MallVerse-CSRF' => '1'];
+        for ($i = 0; $i < 30; $i++) {
+            app(AuthLimiter::class)->address('2001:db8::1');
+        }
+        $url = $origin.self::ROOT.'login';
+        $this->problem($this->postJson($url, [], $headers + ['X-Forwarded-For' => '2001:db8:0:0:0:0:0:1']), 429, 'rate_limited');
+        $this->problem($this->postJson($url, [], $headers + ['X-Forwarded-For' => '2001:db8::2']), 422, 'invalid_request');
     }
 
     public function test_identity_limits_are_normalized_scoped_and_expire(): void

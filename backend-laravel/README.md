@@ -1,6 +1,8 @@
 # MallVerse Laravel API
 
-Laravel runs beside FastAPI and serves two health routes, six [catalogue routes](CATALOGUE.md) and four [customer routes](AUTHENTICATION.md). The React client still uses FastAPI for catalogue and customer operations.
+Laravel runs beside FastAPI and serves two health routes, six [catalogue routes](CATALOGUE.md) and four [customer routes](AUTHENTICATION.md). [Local Vite](../frontend/README.md) selects Laravel by default and supports explicit FastAPI rollback.
+
+Before deploying, follow the [HTTPS, proxy and document policy guide](NETWORK.md). Outside local and testing environments the application requires a canonical HTTPS `APP_URL` and enforces the network checks before browser policy, credentials and health probes.
 
 ## Local setup
 

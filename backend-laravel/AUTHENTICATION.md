@@ -1,6 +1,6 @@
 # MallVerse customer authentication
 
-The four routes use the existing PostgreSQL tables in the mallverse schema. Email ownership is unverified. The React account client still targets FastAPI. Switching it is a separate decision.
+The four routes use the existing PostgreSQL tables in the mallverse schema. Email ownership is unverified. The React account client uses the same API target as the catalogue.
 
 ## HTTP contract
 
@@ -34,7 +34,7 @@ Use credentialed fetch with browser-managed cookies. A supplied Origin must be a
 
 Local and testing default to http://localhost:5173 and http://127.0.0.1:5173. Use the same hostname on both sides for SameSite cookies. Set AUTH_ORIGINS to comma-separated exact origins. Credentialed CORS applies only under the auth prefix. GET and POST are allowed with the safelisted headers, Content-Type and X-MallVerse-CSRF. No extra response headers are exposed. Preflights allow a 600-second cache and return plain text 200 or 400 outside ordinary request identification and no-store handling.
 
-Production requires explicit HTTPS domain origins, HTTPS as observed by the application, APP_DEBUG=false and a private application key. The limiter reads the server's REMOTE_ADDR. Configure any trusted gateway to replace forwarded headers and enforce request size before forwarding. Redact credentials, cookies, bodies and SQL parameters at every logging layer.
+Production requires explicit HTTPS domain origins, HTTPS as observed by the application, APP_DEBUG=false and a private application key. See the [network policy](NETWORK.md) for the required public host, gateway settings and early rejections. The limiter uses the direct peer address unless an explicitly trusted production edge supplies a validated client address. Enforce request size at the gateway. Redact credentials, cookies, bodies and SQL parameters at every logging layer.
 
 ## Identity and password compatibility
 

@@ -257,7 +257,10 @@ final class CustomerAuthTest extends CustomerTestCase
 
     public function test_legacy_login_and_production_cookie_security(): void
     {
-        config(['customer.secure' => true, 'customer.session_seconds' => 300, 'cors.allowed_origins' => ['https://shop.example.com']]);
+        config([
+            'app.env' => 'production', 'app.url' => 'https://shop.example.com', 'network.proxies' => '',
+            'customer.secure' => true, 'customer.session_seconds' => 300, 'cors.allowed_origins' => ['https://shop.example.com'],
+        ]);
         $data = $this->data();
         $data['password'] = 'legacy '.bin2hex(random_bytes(12));
         DB::table('mallverse.customers')->insert([
@@ -277,6 +280,10 @@ final class CustomerAuthTest extends CustomerTestCase
             server: ['HTTP_ORIGIN' => 'https://shop.example.com', 'HTTP_X_MALLVERSE_CSRF' => '1'])->assertNoContent();
         $deleted = $logout->headers->getCookies()[0];
         $this->assertSame(0, $deleted->getMaxAge());
+        foreach ([$login, $logout] as $response) {
+            $response->assertHeader('Cache-Control', 'no-store')->assertHeader('Vary', 'Origin')
+                ->assertHeader('Strict-Transport-Security')->assertHeader('X-Request-ID');
+        }
         foreach ([$cookie, $deleted] as $item) {
             $this->assertSame('__Host-mallverse_session', $item->getName());
             $this->assertTrue($item->isSecure());

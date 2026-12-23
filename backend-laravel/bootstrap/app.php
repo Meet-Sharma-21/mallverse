@@ -4,10 +4,12 @@ use App\Http\ApiProblem;
 use App\Http\Middleware\ApiBrowserPolicy;
 use App\Http\Middleware\ApiRequest;
 use App\Http\Middleware\CustomerRequest;
+use App\Http\Middleware\NetworkBoundary;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\HandleCors;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Log;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -18,8 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->prepend([ApiRequest::class, ApiBrowserPolicy::class, CustomerRequest::class]);
-        $middleware->remove(HandleCors::class);
+        $middleware->prepend([ApiRequest::class, NetworkBoundary::class, ApiBrowserPolicy::class, CustomerRequest::class]);
+        $middleware->remove([HandleCors::class, TrustProxies::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(ApiProblem::render(...));

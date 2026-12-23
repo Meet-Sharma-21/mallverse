@@ -7,7 +7,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 
 final class ApiBrowserPolicy
@@ -35,23 +34,9 @@ final class ApiBrowserPolicy
             $response = $this->preflight($request, $origin);
             $response->headers->remove('Cache-Control');
         } else {
-            $response = match (true) {
-                config('customer.secure') && ! $request->isSecure() => ApiProblem::response($request, 403, 'https_required', 'Forbidden'),
-                $origins && $origin === null => ApiProblem::response($request, 403, 'origin_denied', 'Forbidden'),
-                default => $next($request),
-            };
-            // Symfony otherwise appends "private" even to an explicit no-store directive.
-            $headers = new class($response->headers->allPreserveCaseWithoutCookies()) extends ResponseHeaderBag
-            {
-                protected function computeCacheControlValue(): string
-                {
-                    return 'no-store';
-                }
-            };
-            foreach ($response->headers->getCookies() as $cookie) {
-                $headers->setCookie($cookie);
-            }
-            $response->headers = $headers;
+            $response = $origins && $origin === null
+                ? ApiProblem::response($request, 403, 'origin_denied', 'Forbidden')
+                : $next($request);
         }
 
         if ($origins) {
@@ -59,9 +44,6 @@ final class ApiBrowserPolicy
         }
         if ($origin !== null) {
             $response->headers->set('Access-Control-Allow-Origin', $origin);
-        }
-        if (! in_array('Origin', $response->getVary(), true)) {
-            $response->setVary('Origin', false);
         }
 
         return $response;
