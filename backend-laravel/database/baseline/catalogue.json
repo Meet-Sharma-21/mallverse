@@ -1,0 +1,607 @@
+{
+  "malls": [
+    {
+      "id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "slug": "mallverse",
+      "name": "MallVerse",
+      "status": "active",
+      "currency": "INR",
+      "timezone": "Asia/Kolkata"
+    }
+  ],
+  "categories": [
+    {
+      "id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "parent_id": null,
+      "slug": "electronics",
+      "name": "Electronics"
+    }
+  ],
+  "floors": [
+    {
+      "id": "0ca5b945-485b-4f63-a87a-31102ef8fd1c",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "code": "L1",
+      "ordinal": 1,
+      "name": "Style"
+    },
+    {
+      "id": "a4b29473-9f02-47b7-a89c-5cf11fdb2798",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "code": "L3",
+      "ordinal": 3,
+      "name": "Dining and Living"
+    },
+    {
+      "id": "e96b71a7-b469-42d8-8a0d-23eb457b8d2c",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "code": "G",
+      "ordinal": 0,
+      "name": "Arrival"
+    },
+    {
+      "id": "ea5c0649-6b4a-4aa9-ab67-02c69ab54970",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "code": "L2",
+      "ordinal": 2,
+      "name": "Design and Technology"
+    }
+  ],
+  "stores": [
+    {
+      "id": "06259f13-b127-47a2-b927-ed64d3c4cfe6",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "a4b29473-9f02-47b7-a89c-5cf11fdb2798",
+      "slug": "ember-kitchen",
+      "name": "Ember Kitchen",
+      "status": "planned"
+    },
+    {
+      "id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "e96b71a7-b469-42d8-8a0d-23eb457b8d2c",
+      "slug": "nextech",
+      "name": "NexTech",
+      "status": "active"
+    },
+    {
+      "id": "524b4fd7-563a-4795-a1bf-166c05f1bbc0",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "e96b71a7-b469-42d8-8a0d-23eb457b8d2c",
+      "slug": "lumen-jewels",
+      "name": "Lumen Jewels",
+      "status": "planned"
+    },
+    {
+      "id": "55a01189-950d-4186-9e8e-3eaaf2fc298c",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "0ca5b945-485b-4f63-a87a-31102ef8fd1c",
+      "slug": "meridian-time",
+      "name": "Meridian Time",
+      "status": "planned"
+    },
+    {
+      "id": "56b62232-73d3-470e-938f-4fe5fb62e92b",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "a4b29473-9f02-47b7-a89c-5cf11fdb2798",
+      "slug": "velvet-crumb",
+      "name": "Velvet Crumb",
+      "status": "planned"
+    },
+    {
+      "id": "5a431eb7-c37c-48ee-8391-e9afa85baa0f",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "0ca5b945-485b-4f63-a87a-31102ef8fd1c",
+      "slug": "vela-jewellery",
+      "name": "Vela Jewellery",
+      "status": "planned"
+    },
+    {
+      "id": "6d5ff5c1-91cd-4725-abf4-2dca5127b7ee",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "0ca5b945-485b-4f63-a87a-31102ef8fd1c",
+      "slug": "stride-studio",
+      "name": "Stride Studio",
+      "status": "planned"
+    },
+    {
+      "id": "6e619f03-2728-4efb-8029-9cb99ef2d2cf",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "0ca5b945-485b-4f63-a87a-31102ef8fd1c",
+      "slug": "silhouette-house",
+      "name": "Silhouette House",
+      "status": "planned"
+    },
+    {
+      "id": "96323036-b6af-4a6a-82bc-2387e3f8010c",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "ea5c0649-6b4a-4aa9-ab67-02c69ab54970",
+      "slug": "tread-collective",
+      "name": "Tread Collective",
+      "status": "planned"
+    },
+    {
+      "id": "a5388166-c9c9-4f88-88f1-d5dc56f9348d",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "a4b29473-9f02-47b7-a89c-5cf11fdb2798",
+      "slug": "saffron-table",
+      "name": "Saffron Table",
+      "status": "planned"
+    },
+    {
+      "id": "b2247b70-2478-4d9c-a78c-a41af2f77c56",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "a4b29473-9f02-47b7-a89c-5cf11fdb2798",
+      "slug": "stillroom-living",
+      "name": "Stillroom Living",
+      "status": "planned"
+    },
+    {
+      "id": "b764e02e-a36f-4839-9ff5-64e2dbb3d450",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "ea5c0649-6b4a-4aa9-ab67-02c69ab54970",
+      "slug": "form-and-grain",
+      "name": "Form & Grain",
+      "status": "planned"
+    },
+    {
+      "id": "b8759ee6-c929-44ed-b760-cf20c3fc1277",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "ea5c0649-6b4a-4aa9-ab67-02c69ab54970",
+      "slug": "signal-lab",
+      "name": "Signal Lab",
+      "status": "planned"
+    },
+    {
+      "id": "bd861fc1-5565-47f4-bcaa-2c03a3accd46",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "e96b71a7-b469-42d8-8a0d-23eb457b8d2c",
+      "slug": "vector-motor-gallery",
+      "name": "Vector Motor Gallery",
+      "status": "planned"
+    },
+    {
+      "id": "bf12220a-f2ca-4194-b1ce-1c80f6ea169b",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "a4b29473-9f02-47b7-a89c-5cf11fdb2798",
+      "slug": "citrus-and-steam",
+      "name": "Citrus & Steam",
+      "status": "planned"
+    },
+    {
+      "id": "c5dfc27b-b43a-4c23-8941-52fa81ec1fb6",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "e96b71a7-b469-42d8-8a0d-23eb457b8d2c",
+      "slug": "aurel-atelier",
+      "name": "Aurel Atelier",
+      "status": "planned"
+    },
+    {
+      "id": "d99661d9-271e-4f3a-911a-e2a6c29a7558",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "ea5c0649-6b4a-4aa9-ab67-02c69ab54970",
+      "slug": "orbit-arcade",
+      "name": "Orbit Arcade",
+      "status": "planned"
+    },
+    {
+      "id": "df01beed-997b-44e6-8699-b3b671cf84fd",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "ea5c0649-6b4a-4aa9-ab67-02c69ab54970",
+      "slug": "iris-collective",
+      "name": "Iris Collective",
+      "status": "planned"
+    },
+    {
+      "id": "eec0ddb2-f29e-474c-95eb-2c66e9cdbe07",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "e96b71a7-b469-42d8-8a0d-23eb457b8d2c",
+      "slug": "harvest-hall",
+      "name": "Harvest Hall",
+      "status": "planned"
+    },
+    {
+      "id": "fe71d900-faac-45c7-b3f8-c78dec9c2a85",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "floor_id": "0ca5b945-485b-4f63-a87a-31102ef8fd1c",
+      "slug": "calibre-gallery",
+      "name": "Calibre Gallery",
+      "status": "planned"
+    }
+  ],
+  "products": [
+    {
+      "id": "473713e9-da57-4ee9-b682-c378233c5a17",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-SP-001",
+      "name": "Smartphone",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "52066e3a-cc54-4ba9-9860-a662bc58e9b8",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-SW-001",
+      "name": "Smartwatch",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "68a91214-e38f-427e-97e4-a5b6f19e827e",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-LP-001",
+      "name": "Laptop",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "72600754-cc9b-4ee9-84cf-8fee73f4a0df",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-EB-001",
+      "name": "Wireless Earbuds",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "9b046020-94f1-45df-8989-7828e4c9ebf3",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-TV-001",
+      "name": "Television",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "bc9b335b-8531-49b9-bd97-ed4fd0c634e1",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-MON-001",
+      "name": "Computer Monitor",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "ddaee9b9-16cb-4d14-b6a0-c61a5d434105",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-HP-001",
+      "name": "White Wireless Headphones",
+      "description": null,
+      "status": "published"
+    },
+    {
+      "id": "f9cdc87a-33c6-4179-8d10-f9a2f2a78a7e",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "category_id": "e46a31ed-3dd0-412b-a7f8-63f623a065d9",
+      "product_code": "ELEC-TAB-001",
+      "name": "Tablet",
+      "description": null,
+      "status": "published"
+    }
+  ],
+  "product_variants": [
+    {
+      "id": "41f0e757-5043-40f1-baf6-37f993a32400",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "ddaee9b9-16cb-4d14-b6a0-c61a5d434105",
+      "sku": "ELEC-HP-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "8b6e8e98-bc6c-4804-9702-f25a01af8f67",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "473713e9-da57-4ee9-b682-c378233c5a17",
+      "sku": "ELEC-SP-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "8d325db4-5b6a-43c7-9bac-8aec3eb59d64",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "bc9b335b-8531-49b9-bd97-ed4fd0c634e1",
+      "sku": "ELEC-MON-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "96831ada-66a7-47e3-af8e-ce045861f530",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "68a91214-e38f-427e-97e4-a5b6f19e827e",
+      "sku": "ELEC-LP-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "aac50d57-a07b-4035-8d80-bbd286f7f477",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "52066e3a-cc54-4ba9-9860-a662bc58e9b8",
+      "sku": "ELEC-SW-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "b9c50251-47eb-4dd7-9402-a2f23f6eeef9",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "72600754-cc9b-4ee9-84cf-8fee73f4a0df",
+      "sku": "ELEC-EB-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "db2d6342-4b50-4d6e-8760-0781252e57f9",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "9b046020-94f1-45df-8989-7828e4c9ebf3",
+      "sku": "ELEC-TV-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    },
+    {
+      "id": "e4c94151-b625-47a7-8dfe-0d3696079ce4",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "f9cdc87a-33c6-4179-8d10-f9a2f2a78a7e",
+      "sku": "ELEC-TAB-001-DEFAULT",
+      "label": "Standard",
+      "attributes": {
+        "edition": "standard",
+        "is_default": true
+      },
+      "status": "published"
+    }
+  ],
+  "store_listings": [
+    {
+      "id": "215ca71c-1b83-4e9d-af80-8a06e5775689",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "db2d6342-4b50-4d6e-8760-0781252e57f9",
+      "price_minor": 3999900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "3af6afa0-b670-4685-84d2-c39bc59a22fa",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "96831ada-66a7-47e3-af8e-ce045861f530",
+      "price_minor": 5999900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "416decde-75f5-41ad-a8b7-0ce530f6d4dc",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "41f0e757-5043-40f1-baf6-37f993a32400",
+      "price_minor": 249900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "4c00a4a3-da96-4ce1-bdc0-c4dbbf2ad271",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "e4c94151-b625-47a7-8dfe-0d3696079ce4",
+      "price_minor": 1999900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "63b944f8-c14d-4661-bb68-8adb125fdf65",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "8b6e8e98-bc6c-4804-9702-f25a01af8f67",
+      "price_minor": 2499900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "95f368a3-42c1-47f9-999b-39bd16a3880e",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "b9c50251-47eb-4dd7-9402-a2f23f6eeef9",
+      "price_minor": 349900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "9a2b6b38-1c06-4576-a2c0-d6e8f45a19a0",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "aac50d57-a07b-4035-8d80-bbd286f7f477",
+      "price_minor": 499900,
+      "currency": "INR",
+      "status": "published"
+    },
+    {
+      "id": "d9263d06-fe07-4ba1-8b01-38e7cd70158d",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "store_id": "1f0ce21d-f39c-4df3-b242-2e038c53ed02",
+      "variant_id": "8d325db4-5b6a-43c7-9bac-8aec3eb59d64",
+      "price_minor": 1799900,
+      "currency": "INR",
+      "status": "published"
+    }
+  ],
+  "inventory": [
+    {
+      "listing_id": "215ca71c-1b83-4e9d-af80-8a06e5775689",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 3,
+      "reserved": 0
+    },
+    {
+      "listing_id": "3af6afa0-b670-4685-84d2-c39bc59a22fa",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 5,
+      "reserved": 0
+    },
+    {
+      "listing_id": "416decde-75f5-41ad-a8b7-0ce530f6d4dc",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 12,
+      "reserved": 0
+    },
+    {
+      "listing_id": "4c00a4a3-da96-4ce1-bdc0-c4dbbf2ad271",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 7,
+      "reserved": 0
+    },
+    {
+      "listing_id": "63b944f8-c14d-4661-bb68-8adb125fdf65",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 8,
+      "reserved": 0
+    },
+    {
+      "listing_id": "95f368a3-42c1-47f9-999b-39bd16a3880e",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 15,
+      "reserved": 0
+    },
+    {
+      "listing_id": "9a2b6b38-1c06-4576-a2c0-d6e8f45a19a0",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 10,
+      "reserved": 0
+    },
+    {
+      "listing_id": "d9263d06-fe07-4ba1-8b01-38e7cd70158d",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "on_hand": 6,
+      "reserved": 0
+    }
+  ],
+  "product_media": [
+    {
+      "id": "04aa6573-1904-4da3-96ef-57a999b404ea",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "ddaee9b9-16cb-4d14-b6a0-c61a5d434105",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/headphones/white-wireless-headphones.glb",
+      "licence_ref": "ELEC-HP-001",
+      "alt_text": "White Wireless Headphones interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "0b558453-8c56-4fac-a0a2-371b582b6978",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "f9cdc87a-33c6-4179-8d10-f9a2f2a78a7e",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/tablets/nextech-tablet.glb",
+      "licence_ref": "ELEC-TAB-001",
+      "alt_text": "Tablet interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "11c94aeb-eb01-4412-9531-196ee8dcf64c",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "72600754-cc9b-4ee9-84cf-8fee73f4a0df",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/earbuds/nextech-wireless-earbuds.glb",
+      "licence_ref": "ELEC-EB-001",
+      "alt_text": "Wireless Earbuds interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "788ac15c-11d0-427c-a77d-018de06cf00a",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "9b046020-94f1-45df-8989-7828e4c9ebf3",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/televisions/nextech-television.glb",
+      "licence_ref": "ELEC-TV-001",
+      "alt_text": "Television interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "8d97fc48-018e-40c0-a3b1-050a7ae455b1",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "52066e3a-cc54-4ba9-9860-a662bc58e9b8",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/smartwatches/nextech-smartwatch.glb",
+      "licence_ref": "ELEC-SW-001",
+      "alt_text": "Smartwatch interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "a7ffaa30-3a62-4419-8bc7-61073f58675a",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "68a91214-e38f-427e-97e4-a5b6f19e827e",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/laptops/nextech-laptop.glb",
+      "licence_ref": "ELEC-LP-001",
+      "alt_text": "Laptop interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "c5b24616-b6b8-4d06-a327-33912a731220",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "bc9b335b-8531-49b9-bd97-ed4fd0c634e1",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/monitors/nextech-monitor.glb",
+      "licence_ref": "ELEC-MON-001",
+      "alt_text": "Computer Monitor interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    },
+    {
+      "id": "d4f9993e-58a5-43bf-b6d3-75eec24da182",
+      "mall_id": "89fa298d-658f-45c5-9f7b-534e32acd5c5",
+      "product_id": "473713e9-da57-4ee9-b682-c378233c5a17",
+      "variant_id": null,
+      "kind": "model_3d",
+      "asset_key": "models/electronics/smartphones/nextech-smartphone-silver.glb",
+      "licence_ref": "ELEC-SP-001",
+      "alt_text": "Smartphone interactive 3D model",
+      "sort_order": 0,
+      "publication_status": "published"
+    }
+  ]
+}

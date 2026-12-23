@@ -14,7 +14,7 @@ composer --version
 composer check-platform-reqs
 ```
 
-For a fresh checkout use `composer install` with the lockfile and provision private environment files. Keep existing keys and credentials. The skeleton's `composer setup` and project creation scripts include key generation and migration commands and are unsuitable for this database.
+For a fresh checkout use `composer install` with the lockfile and provision private environment files. Keep existing keys and credentials. The skeleton's automatic setup and post-create migration/key generation scripts have been removed. See the [PostgreSQL baseline and ownership procedure](database/baseline/README.md) before any schema work. The normal application connection must never run migrations.
 
 Use the tracked `.env.example` as a template for the ignored `.env` and `.env.testing`. Provide each private application key and runtime password separately. Keep `DB_URL` empty, `DB_CONNECTION=pgsql`, `DB_HOST=127.0.0.1` and `DB_PORT=55432`. Use the following environment-specific settings.
 

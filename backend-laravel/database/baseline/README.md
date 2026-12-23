@@ -1,0 +1,44 @@
+# PostgreSQL 17 baseline and migration ownership
+
+## Scope and current status
+
+This is a Laravel-owned snapshot of the approved MallVerse application schema. It uses PHP 8.4, the locked Laravel dependencies and PostgreSQL 17 with UTF8 and C collation. It requires no Python process, FastAPI service or private database dump. The verifier is deliberately restricted to a disposable local database. No existing or production database is authorized for initialization or adoption.
+
+Phase 13.M.8B.1B verified a clean build, schema and catalogue parity, role permissions, negative cases, adoption and a rollback-only forward migration in a separate local PostgreSQL 17 cluster. The protected server rejected disposable logins in the earlier attempt. It remains unchanged. This local exercise grants no authority to provision production or modify an existing database.
+
+## Authority
+
+- `schema.sql.template` reproduces the schema of `backend/migrations/versions/0001_catalogue.py` and `0002_customer_auth.py`. Seven historical IN checks are written with explicit per-element varchar-to-text casts. Replaying IN directly casts the entire array and yields different PostgreSQL metadata. The values and approved signature stay unchanged. It explicitly creates Alembic's former framework-managed `mallverse.alembic_version` table and records exactly `0002_customer_auth`. Fresh tables have no runtime or PUBLIC rights before the explicit grants. No default privileges are allowed. Never execute the template directly.
+- `signature.sql.template` fingerprints ordered PostgreSQL catalogue metadata including types, defaults, collations, constraints, indexes, ownership, ACLs and column grants under a fixed search path. Only the two expected roles are mapped to portable names. The expected SHA-256 in `App\Database\PostgresBaseline` was measured on the protected Laravel development schema. Test metadata matched. Development has one correct lineage row. The test table has zero rows. Presence alone satisfies current readiness but fails adoption. Neither database was changed. Investigate the test lineage separately before any future adoption. Never infer or insert a missing marker automatically.
+- `catalogue.json` preserves 66 approved rows in foreign-key order, with rows sorted by UUID. Historical seeding generated random IDs. A one-time allowlisted read of nine public tables preserved those IDs, with business fields compared against `backend/app/catalogue/seed_data.py`. Creation and update times use schema defaults. There are one mall, one category, four floors, 20 stores (NexTech active, 19 planned) and eight each of products, variants, listings, inventory and media. Values are demonstration INR minor units and stock. Media keys are approved public GLBs.
+- The PHP loader verifies the exact approved fixture digest (LF line endings) before using any table names or fields, then compares every imported value to the fixture. It requires zero customers and sessions. Changing any field or the digest requires independent review of identifiers, commercial data, media, licences and privacy. Never regenerate approval hashes just to clear a failure.
+
+## Local verification
+
+Run from `backend-laravel/` with existing dependencies. The unit suite extends plain PHPUnit and never boots the Laravel application.
+
+```sh
+export PATH="/opt/homebrew/opt/php@8.4/bin:$PATH"
+vendor/bin/phpunit --do-not-cache-result tests/Unit/PostgresBaselineTest.php
+/bin/bash scripts/verify_baseline.sh --preflight
+```
+
+Both wrapper modes start a new temporary cluster. Preflight checks prerequisites without provisioning a database or roles. Run the full verification directly with `/bin/bash scripts/verify_baseline.sh --disposable`. The wrapper takes no database names or credentials. It needs Homebrew PostgreSQL 17 and PHP 8.4 with pgsql and PDO PostgreSQL. It reads the protected system ID via pg_controldata. A busy port 55433 blocks the run.
+
+The wrapper creates a private directory under /private/tmp with its own data, socket, logs and authentication file. Only peer administration on the private socket and loopback SCRAM for the two generated identities on their generated database are permitted. The verifier checks the temporary system ID against its control file and the protected ID, checks paths, server version, listener and port, then matches each TCP session to the verified server's activity view by process, role and database IDs. No application environment file is loaded.
+
+1. The administrator checks unused names, removes PUBLIC connectivity to the new cluster’s system databases, creates one template0 database with connections initially disabled, revokes PUBLIC rights, and provisions two temporary roles. Neither role may reach another application database. Only the owner controls the empty `mallverse` and `mallverse_history` schemas. The runtime receives application schema USAGE. Temporary credentials exist only in memory. Each role permits one connection, after which logins are disabled and its password cleared.
+2. The restricted migrator runs `PostgresBaseline::initialize()`. Inside a transaction, guard checks verify the target, actual login, roles, permissions and empty schemas. An advisory lock serializes baseline operations. Schema creation, grant verification, catalogue import and comparison commit together. A schema or seed failure rolls back the transaction.
+3. `PostgresBaseline::adopt()` independently checks the same identity, exact schema signature, revision, seed and empty customer tables. It creates only `mallverse_history.migrations` through Laravel's DatabaseMigrationRepository, adds migration uniqueness and logs the adoption marker in batch 1. Adoption never recreates application tables. An existing ledger causes rejection. A failed adoption leaves the previously committed, verified baseline intact. Investigate first. Never replay initialization or automatically repair a mismatch.
+4. The isolated test supplies a dedicated resolver to Laravel's Migrator and explicitly selects one test-only migration file. It checks batch 2, no replay and an outer transaction rollback. It also tests rejected targets and schema drift, a simulated interrupted seed and runtime column grants using synthetic rollback-only records. The test fixture is outside all production migration paths.
+5. Cleanup disconnects the verifier, compares names and PostgreSQL object IDs, then removes only resources it created. The wrapper checks the temporary postmaster identity before stopping it and removing the exact private directory on normal exit or failure. On interruption or cleanup failure stop and inspect the recorded generated name, ownership and IDs with the administrator. Never perform wildcard cleanup or force other sessions offline.
+
+## Future adoption and production boundaries
+
+Production provisioning and any existing-database adoption require separate owner approval and a reviewed target policy. The current guard accepts only `mallverse_baseline_verify_` plus 12 lowercase hexadecimal characters, with matching `_migrator` and `_app` roles. It cannot adopt populated databases. A future populated adoption must preserve customer and catalogue data, verify lineage and structural parity independently, and use a distinct data-preservation policy without running the fresh initializer. Require a verified recovery point and exclusive maintenance window.
+
+For an approved fresh deployment, provision a separate PostgreSQL database and private credentials out of band. Use a separate administrative owner. Neither application role should have superuser, replication, role creation, database creation, RLS bypass, database CREATE, TEMP or membership privileges. Grant only CONNECT and required schema rights. The migrator owns both schemas. The runtime reads nine catalogue and two authentication tables. It can insert only customer id/email/password_hash and session id/customer_id/token_digest/expires_at and update only revoked_at. No runtime DDL, DELETE, TRUNCATE, Alembic or Laravel ledger access. Verify effective privileges and connectivity independently before serving requests.
+
+After validated adoption, freeze Alembic as historical evidence. Only Laravel owns new schema changes. A separately approved forward runner must bind an isolated migrator connection to the same schema-qualified repository, check the expected ledger state and select only a dedicated reviewed MallVerse migration path. Never scan the skeleton migration directory. No production runner or production migration is enabled here.
+
+Never run Composer setup or create-project workflows, key generation, default Artisan migrations, migrate:fresh, migrate:refresh, migrate:reset, rollback, db:wipe or generic seeders against existing MallVerse databases. Runtime readiness remains unchanged. Preserve FastAPI as a reference.

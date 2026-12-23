@@ -1,0 +1,37 @@
+-- Canonical PostgreSQL 17 catalogue description. Resolve names with search_path=pg_catalog.
+-- Only substitute the two expected role names, and only inside ownership/ACL metadata.
+WITH roles AS (
+    SELECT CAST(? AS text) AS owner_name, CAST(? AS text) AS app_name
+), relations AS (
+    SELECT * FROM pg_class WHERE relnamespace = 'mallverse'::regnamespace
+), metadata(item) AS (
+    SELECT jsonb_build_array('schema', nspowner::regrole::text, nspacl::text)::text
+    FROM pg_namespace WHERE nspname = 'mallverse'
+    UNION ALL
+    SELECT jsonb_build_array('relation', relname, relkind, relowner::regrole::text,
+                             relacl::text, relpersistence, relrowsecurity, relforcerowsecurity)::text
+    FROM relations
+    UNION ALL
+    SELECT jsonb_build_array('grant', relname, attname, attacl::text)::text
+    FROM relations JOIN pg_attribute ON attrelid = oid WHERE attacl IS NOT NULL
+), definitions(item) AS (
+    SELECT replace(replace(item, owner_name, 'OWNER'), app_name, 'RUNTIME') FROM metadata, roles
+    UNION ALL
+    SELECT jsonb_build_array('column', relname, attnum, attname, format_type(atttypid, atttypmod),
+                             attnotnull, attidentity, attgenerated, attcollation::regcollation::text,
+                             pg_get_expr(adbin, adrelid))::text
+    FROM relations r JOIN pg_attribute a ON a.attrelid = r.oid
+    LEFT JOIN pg_attrdef ON adrelid = r.oid AND adnum = attnum
+    WHERE r.relkind = 'r' AND attnum > 0 AND NOT attisdropped
+    UNION ALL
+    SELECT jsonb_build_array('constraint', relname, conname, convalidated, pg_get_constraintdef(c.oid))::text
+    FROM relations r JOIN pg_constraint c ON c.conrelid = r.oid
+    UNION ALL
+    SELECT jsonb_build_array('index', pg_get_indexdef(indexrelid), indisvalid, indisready)::text
+    FROM relations r JOIN pg_index ON indrelid = r.oid
+    UNION ALL
+    SELECT jsonb_build_array('trigger', pg_get_triggerdef(t.oid))::text
+    FROM relations r JOIN pg_trigger t ON tgrelid = r.oid WHERE NOT tgisinternal
+)
+SELECT encode(sha256(convert_to(string_agg(item, E'\n' ORDER BY item COLLATE "C"), 'UTF8')), 'hex')
+FROM definitions;
