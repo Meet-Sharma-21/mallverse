@@ -6,6 +6,7 @@ import re
 import time
 from collections import Counter
 from decimal import Decimal
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote, urlencode
 
 ROOT = "/api/v1/malls"
@@ -13,6 +14,25 @@ MALL = "/mallverse"
 PRODUCTS = MALL + "/products"
 DETAIL = MALL + "/stores/nextech/products/"
 REQUEST_ID = re.compile(r"[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}")
+
+
+def cache_policy(response, port):
+    # The client rejects private/no-cache/no-store and caps its TTL at max-age.
+    # Neither backend should advertise a separate HTTP freshness window.
+    directives = {part.split("=", 1)[0].strip().lower()
+                  for part in response.getheader("Cache-Control", "").split(",") if part.strip()}
+    if response.status != 200:
+        return "error"
+    if directives & {"private", "no-cache", "no-store"}:
+        return "application cache disabled"
+    if directives - {"no-transform", "must-revalidate"} or response.getheader("Set-Cookie"):
+        return "unexpected catalogue policy"
+    expires = response.getheader("Expires")
+    if expires and parsedate_to_datetime(expires) > parsedate_to_datetime(response.getheader("Date")):
+        return "positive HTTP freshness"
+    if port == 8001 and "*" not in response.getheader("Vary", "").replace(" ", "").split(","):
+        return "missing HTTP reuse guard"
+    return "application only"
 
 
 def fetch(port, path, method):
@@ -33,6 +53,7 @@ def fetch(port, path, method):
         raise ValueError(f"Inconsistent problem request ID on port {port}")
     contract = {
         "status": response.status,
+        "cache-policy": cache_policy(response, port),
         "content-type": response.getheader("Content-Type"),
         "allow": response.getheader("Allow"),
         "json": data,
@@ -71,6 +92,8 @@ def main():
         candidate, size, elapsed = fetch(8001, path, method)
         totals[group] += 1
         mismatch = difference(reference, candidate)
+        if status == 200 and reference["cache-policy"] != "application only":
+            mismatch = "reference cache-policy"
         if mismatch or reference["status"] != status:
             failures.append((group, totals[group], reference["status"], candidate["status"], mismatch))
         if sample:
@@ -120,6 +143,7 @@ def main():
     compare("errors", PRODUCTS, 405, "OPTIONS")
 
     print("Compared", sum(totals.values()), "pairs", dict(totals))
+    print("Catalogue cache policy comparisons:", sum(totals.values()) - totals["errors"])
     for failure in failures:
         print("Mismatch (group, case, reference status, Laravel status, location)", failure)
     if failures:

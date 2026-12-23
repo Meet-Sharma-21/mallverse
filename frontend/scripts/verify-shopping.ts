@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ApiError, type ProductDetailResponse, type VariantSummary } from '../src/api/index.ts'
+import { ApiError, createApiClient, createCatalogueApi, type ProductDetailResponse, type VariantSummary } from '../src/api/index.ts'
 import { createProductDetailLoader, productIdentityKey } from '../src/commerce/productDetail.ts'
 import { createShoppingSession } from '../src/shopping/session.ts'
 import {
@@ -97,6 +97,28 @@ test('unknown, inconsistent, depleted and reduced inventory withhold totals and 
     assert.equal(subtotal([{ ...line, quantity: 2 }], new Map([[key, fresh]])), null)
     assert.ok(addOne({ ...guest, saved: [item] }, item, fresh, true).error)
   }
+})
+
+test('bag increases recheck price and stock even with a warm catalogue cache', async () => {
+  let current = offer
+  let requests = 0
+  const client = createApiClient({ fetcher: async (_path, init) => {
+    assert.equal(init?.cache, 'no-store')
+    requests++
+    return Response.json({ ...product, price: current.price, availability: current.availability, variants: [current] })
+  } })
+  const { getProductDetail } = createCatalogueApi(client)
+  const session = createShoppingSession(storage(guest), getProductDetail)
+  await getProductDetail(item.mall, item.store, item.code)
+  assert.equal(client.cacheSize(), 1)
+
+  current = { ...offer, price: { ...offer.price, amount_minor: 1200 } }
+  assert.match((await session.increase(item, 'bag'))!, /Price changed/)
+  current = { ...offer, availability: { in_stock: false, available_quantity: 0 } }
+  assert.ok(await session.increase(item, 'bag'))
+  assert.deepEqual(session.snapshot().guest, guest)
+  assert.equal(subtotal(session.snapshot().guest.bag, session.snapshot().reviews), null)
+  assert.equal(requests, 3)
 })
 
 test('one fresh request covers variants in both lists, failure preserves intent, retry recovers', async () => {

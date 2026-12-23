@@ -34,8 +34,24 @@ final class CatalogueTest extends TestCase
         $id = $response->headers->get('X-Request-ID');
         $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', $id);
         $response->assertStatus($status)->assertHeader('Content-Type', 'application/problem+json')
+            ->assertHeader('Cache-Control', 'no-cache, private')
             ->assertJsonPath('request_id', $id)->assertJsonPath('status', $status)
             ->assertJsonPath('code', $code)->assertJsonPath('type', 'urn:mallverse:problem:'.$code);
+    }
+
+    public function test_only_successful_catalogue_reads_allow_application_caching(): void
+    {
+        $this->fixtures();
+        foreach ([
+            self::ROOT, self::MALL.'/floors', self::MALL.'/stores',
+            self::PRODUCTS, self::DETAIL.'A', self::DETAIL.'A/variants',
+        ] as $path) {
+            $this->get($path)->assertOk()
+                ->assertHeaderMissing('Cache-Control')
+                ->assertHeader('Vary', '*')
+                ->assertHeader('Expires', 'Thu, 01 Jan 1970 00:00:00 GMT')
+                ->assertHeaderMissing('Set-Cookie');
+        }
     }
 
     public function test_empty_test_schema(): void

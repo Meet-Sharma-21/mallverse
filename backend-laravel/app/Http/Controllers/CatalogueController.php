@@ -4,40 +4,58 @@ namespace App\Http\Controllers;
 
 use App\Catalogue\CatalogueInput;
 use App\Catalogue\CatalogueQueries;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class CatalogueController extends Controller
 {
     public function __construct(private readonly CatalogueQueries $catalogue) {}
 
-    public function malls(): array
+    private function catalogueResponse(array $payload): JsonResponse
     {
-        return $this->catalogue->malls();
+        // Only the app's bounded memory cache may reuse these public results.
+        // Vary: * never matches. Set Expires before removing Symfony's computed default.
+        $response = response()->json($payload, 200, [
+            'Vary' => '*',
+            'Expires' => 'Thu, 01 Jan 1970 00:00:00 GMT',
+        ]);
+        $response->headers->remove('Cache-Control');
+
+        return $response;
     }
 
-    public function floors(string $mall): array
+    public function malls(): JsonResponse
     {
-        return $this->catalogue->floors(CatalogueInput::slug($mall));
+        return $this->catalogueResponse($this->catalogue->malls());
     }
 
-    public function stores(Request $request, string $mall): array
+    public function floors(string $mall): JsonResponse
     {
-        return $this->catalogue->stores(CatalogueInput::slug($mall), ...CatalogueInput::stores($request));
+        return $this->catalogueResponse($this->catalogue->floors(CatalogueInput::slug($mall)));
     }
 
-    public function products(Request $request, string $mall): array
+    public function stores(Request $request, string $mall): JsonResponse
     {
-        return $this->catalogue->products(CatalogueInput::slug($mall), CatalogueInput::products($request));
+        return $this->catalogueResponse(
+            $this->catalogue->stores(CatalogueInput::slug($mall), ...CatalogueInput::stores($request))
+        );
     }
 
-    public function detail(string $mall, string $store, string $product_code): array
+    public function products(Request $request, string $mall): JsonResponse
     {
-        return $this->product($mall, $store, $product_code, false);
+        return $this->catalogueResponse(
+            $this->catalogue->products(CatalogueInput::slug($mall), CatalogueInput::products($request))
+        );
     }
 
-    public function variants(string $mall, string $store, string $product_code): array
+    public function detail(string $mall, string $store, string $product_code): JsonResponse
     {
-        return $this->product($mall, $store, $product_code, true);
+        return $this->catalogueResponse($this->product($mall, $store, $product_code, false));
+    }
+
+    public function variants(string $mall, string $store, string $product_code): JsonResponse
+    {
+        return $this->catalogueResponse($this->product($mall, $store, $product_code, true));
     }
 
     private function product(string $mall, string $store, string $code, bool $variantsOnly): array

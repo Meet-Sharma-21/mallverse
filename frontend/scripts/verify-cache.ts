@@ -5,6 +5,45 @@ import { invalidateMallCatalogue } from '../src/api/catalogue.ts'
 
 const validate = (raw: unknown) => raw
 
+test('catalogue reads use the default 15 second memory cache and always bypass the HTTP cache', async () => {
+  let now = 0
+  let fetches = 0
+  const client = createApiClient({ now: () => now, fetcher: async (_path, init) => {
+    assert.equal(init?.cache, 'no-store')
+    fetches++
+    return Response.json({ mall_slug: 'mallverse', items: [], pagination: { limit: 24, has_more: false, next_cursor: null } },
+      { headers: { Vary: '*', Expires: 'Thu, 01 Jan 1970 00:00:00 GMT' } })
+  } })
+  const { listProducts } = createCatalogueApi(client)
+  const first = await listProducts('mallverse')
+  assert.equal(await listProducts('mallverse'), first)
+  now = 14_999
+  assert.equal(await listProducts('mallverse'), first)
+  assert.deepEqual([fetches, client.cacheSize()], [1, 1])
+  now = 15_000
+  const expired = await listProducts('mallverse')
+  assert.notEqual(expired, first)
+  const fresh = await listProducts('mallverse', { refreshCache: true })
+  assert.notEqual(fresh, expired)
+  assert.notEqual(await listProducts('mallverse', { skipCache: true }), fresh)
+  assert.equal(await listProducts('mallverse'), fresh)
+  assert.deepEqual([fetches, client.cacheSize()], [4, 1])
+  invalidateMallCatalogue('mallverse', client)
+  assert.equal(client.cacheSize(), 0)
+})
+
+test('the default 32-entry cache evicts the least recently used response', async () => {
+  let reads = 0
+  const client = createApiClient({ fetcher: async () => Response.json(++reads) })
+  const read = (index: number) => client.getJson('/products?q=' + index, validate)
+  for (let i = 0; i < 32; i++) await read(i)
+  assert.equal(await read(0), 1)
+  await read(32)
+  assert.equal(client.cacheSize(), 32)
+  assert.equal(await read(0), 1)
+  assert.equal(await read(1), 34)
+})
+
 function controlledClient() {
   const calls: { url: string; signal?: AbortSignal | null; respond: (response: Response) => void; fail: (error: Error) => void }[] = []
   const client = createApiClient({ fetcher: (input, init) => new Promise((respond, fail) => {
