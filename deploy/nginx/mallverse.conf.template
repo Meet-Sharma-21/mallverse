@@ -1,0 +1,650 @@
+# MallVerse — Canonical Production Nginx Configuration Template (NOT ACTIVATED)
+#
+# Reference architecture: Direct TLS termination at Nginx -> static frontend
+# (`public/`) + private Laravel 12 API via dedicated PHP-FPM Unix socket.
+#
+# Placeholders to substitute during deployment provisioning (NO real domains,
+# certificates, or secrets belong in this tracked template):
+#   __MALLVERSE_HOST__             Canonical lowercase ASCII DNS hostname (no scheme/port/slash), e.g. shop.example.com
+#   __MALLVERSE_HOST_REGEX__       Regex-escaped __MALLVERSE_HOST__, e.g. shop\.example\.com
+#   __MALLVERSE_TLS_CERT__         Full-chain TLS certificate PEM path (0644, root:root)
+#   __MALLVERSE_TLS_KEY__          TLS private key PEM path (0600, root:root — outside web root)
+#   __MALLVERSE_RELEASE_ROOT__     Absolute release dir, e.g. /srv/mallverse/current (contains public/, backend-laravel/, deploy/)
+#   __MALLVERSE_ERROR_PAGES__      Absolute error-pages dir, e.g. /srv/mallverse/current/deploy/error-pages
+#   __MALLVERSE_NGINX_SNIPPETS__   Absolute snippets dir, e.g. /etc/nginx/snippets
+#   __MALLVERSE_PHP_FPM_SOCK__     Dedicated PHP-FPM Unix socket path, e.g. /run/php/mallverse-php8.4-fpm.sock
+#   __MALLVERSE_ACCESS_LOG__       Nginx access log path (never inside web root)
+#   __MALLVERSE_ERROR_LOG__        Nginx error log path (never inside web root)
+#
+# IMPORTANT `http { ... }` prerequisites (ALL `map` directives and `log_format`
+# below MUST be placed in main nginx.conf inside `http { ... }` BEFORE
+# including this server config, otherwise `nginx -t` will fail with unknown
+# variables `$mallverse_raw_path`, `$mallverse_is_api_path`,
+# `$mallverse_bad_raw_path`, `$mallverse_path_reject`, or format `mallverse_safe`):
+#
+#   include /etc/nginx/mime.types;
+#   include __MALLVERSE_NGINX_SNIPPETS__/mallverse-mime.types;
+#   server_tokens off;   # Removes version number from Server banner/errors; does NOT remove "Server: nginx" header.
+#
+#   # Safe log format: omits Cookie, Set-Cookie, Authorization, bodies, and query string.
+#   log_format mallverse_safe '$remote_addr - [$time_local] "$request_method $mallverse_raw_path $server_protocol" '
+#                             '$status $body_bytes_sent rt=$request_time urt=$upstream_response_time '
+#                             'req_id=$upstream_http_x_request_id';
+#
+#   # Extract raw PATH COMPONENT ONLY (everything before `?`).
+#   # Legitimate API query values containing encoded characters or dots are NEVER inspected.
+#   map $request_uri $mallverse_raw_path {
+#       "~^([^?]*)"  $1;
+#       default      "";
+#   }
+#
+#   # Identify API paths (case-insensitive) for JSON-only error handling.
+#   map $mallverse_raw_path $mallverse_is_api_path {
+#       "~*^/api(?:/|$)"  1;
+#       default           0;
+#   }
+#
+#   # Reject unsafe raw paths BEFORE any `location ^~` prefix block can match.
+#   # Physical exclusion of private & premium files from the release tree remains MANDATORY;
+#   # these checks provide defense-in-depth only and cannot substitute for allowlist packaging.
+#   #
+#   # Blocks (case-insensitive, path component only):
+#   #   - Control / null-byte encodings (%00-%1f, %7f) and literal backslashes
+#   #   - Encoded path separators (%2f, %5c) and double-encoding (%25)
+#   #   - Repeated slashes (//) and literal/encoded dot segments (/./, /../, %2e)
+#   #   - Premium-preview route/dir names (raw or encoded) and 7 dev-only premium GLB prefixes
+#   #   - Dotfiles/dirs (any segment starting with `.`)
+#   #   - Private/dev/backend paths, Laravel default /up, direct *.php, *.map, DB dumps, logs, backups
+#   map $mallverse_raw_path $mallverse_bad_raw_path {
+#       "~*%(?:0[0-9a-f]|1[0-9a-f]|7f|2f|5c|25)"                                                     1;
+#       "~\\\\"                                                                                      1;
+#       "~//"                                                                                        1;
+#       "~*(?:^|/)(?:\\.|%2e){1,2}(?:/|$)"                                                           1;
+#       "~*(?:^|/)(?:__|_%5f|%5f_|%5f%5f|\\.|%2e)premium-preview(?:/|$)"                             1;
+#       "~*(?:^|/)premium-(?:smartphone|laptop|tablet|smartwatch|earbuds|television|monitor)(?:[.-]|$)" 1;
+#       "~*(?:^|/)(?:\\.|%2e)"                                                                       1;
+#       "~*^/(?:up|storage|vendor|bootstrap|config|database|tests|resources|routes|app|backend|backend-laravel|node_modules|artisan|release\\.json|composer\\.(?:json|lock)|package(?:-lock)?\\.json|phpunit\\.xml|vite\\.config\\.(?:js|ts))(?:/|$)" 1;
+#       "~*\\.(?:php[0-9]?|phtml|phar|map|env|sql|gz|dump|backup|bak|log|ini|key|pem|crt|lock|sh|py|ts|tsx)$" 1;
+#       default                                                                                      0;
+#   }
+#
+#   # Combine API check + bad path check without swallowing API errors into HTML.
+#   map "$mallverse_is_api_path:$mallverse_bad_raw_path" $mallverse_path_reject {
+#       "1:1"    "api_404";
+#       "0:1"    "html_404";
+#       default  "";
+#   }
+#
+#   # Optional upstream note:
+#   # Do NOT define a FastCGI cache (`fastcgi_cache_path`). API responses must never be cached by Nginx.
+#   # Do NOT route to FastAPI (port 8000), local Laravel (port 8001), or Vite (port 5173).
+#
+# Release-transition note (hashed assets & PHP opcode/realpath caches):
+#   During atomic release swaps, retain the previous release's verified
+#   content-hashed `/assets/*-<hash>.{js,mjs,css,webp,woff2}` files in a
+#   temporary read-only grace window so already-open browser tabs can finish
+#   fetching lazy-loaded chunks from the prior HTML document. Never retain
+#   unhashed private, dev, or premium files.
+#   Immediately after atomically switching the `current` release symlink,
+#   issue a graceful PHP-FPM reload so `opcache.validate_timestamps = 0` and
+#   PHP `realpath_cache` drop old release paths; keep the prior release dir
+#   until in-flight requests drain.
+#
+# Intentional ingress edge-case notes:
+#   - Non-canonical `Host` headers on :80 or :443 return HTTP 400 (default
+#     Nginx 400 on :80; static safe 400.html on :443). Unknown SNI on :443 is
+#     dropped via `ssl_reject_handshake on`.
+#   - Partial percent-encoding of restricted names (e.g. `/__pr%65mium-preview/`)
+#     is decoded by Nginx before matching the decoded `location` blocks below,
+#     and physical allowlist exclusion remains mandatory because regex rules
+#     alone cannot guarantee complete path/encoding coverage.
+#   - A directory named like `foo.glb` under `/models/` is rejected because
+#     `try_files $uri =404` checks regular files only (no `$uri/` fallback),
+#     and allowlist packaging/verification rejects non-file asset entries.
+#   - Executable `nginx -t` and live HTTP/TLS verification remain BLOCKED
+#     until run against target Nginx >= 1.25.1.
+#
+# Optional trusted reverse-proxy topology:
+#   This template assumes direct TLS termination (Laravel `TRUSTED_PROXIES=`).
+#   A Unix FastCGI socket is NOT an HTTP trusted proxy. If placing an HTTP
+#   terminating edge in front of Nginx, configure `mallverse-proxy-strip.conf` on
+#   that terminating edge, firewall origin ingress to the edge IPs only, set
+#   matching narrow `TRUSTED_PROXIES` in Laravel, and verify `NetworkBoundary`.
+
+# ---------------------------------------------------------------------------
+# A1. Default catch-all server blocks — reject unknown Host / SNI immediately
+# ---------------------------------------------------------------------------
+server {
+    listen 0.0.0.0:80 default_server;
+    listen [::]:80 default_server ipv6only=on;
+    server_name _;
+    server_tokens off;
+    access_log off;
+    return 444;
+}
+
+server {
+    listen 0.0.0.0:443 ssl default_server;
+    listen [::]:443 ssl default_server ipv6only=on;
+    http2 on;   # Nginx >= 1.25.1; on older Nginx use `listen ... ssl http2 default_server;`
+    server_name _;
+    server_tokens off;
+    access_log off;
+    ssl_reject_handshake on;   # Nginx >= 1.19.4; prevents unknown SNI / IP-literal TLS connections.
+}
+
+# ---------------------------------------------------------------------------
+# A2. Canonical HTTP (:80) — redirect safe navigation ONLY; reject API traffic
+# ---------------------------------------------------------------------------
+server {
+    listen 0.0.0.0:80;
+    listen [::]:80 ipv6only=on;
+    server_name __MALLVERSE_HOST__;
+    server_tokens off;
+    absolute_redirect off;
+    port_in_redirect off;
+    access_log __MALLVERSE_ACCESS_LOG__ mallverse_safe;
+    error_log  __MALLVERSE_ERROR_LOG__ warn;
+
+    # Reject non-canonical Host values including unexpected ports.
+    if ($http_host !~* "^__MALLVERSE_HOST_REGEX__(?::80)?$") {
+        return 400;
+    }
+
+    # Plaintext API requests must be REJECTED, never redirected or replayed.
+    location = /api {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        return 403 '{"type":"urn:mallverse:problem:https_required","title":"Forbidden","status":403,"code":"https_required","request_id":null}';
+    }
+
+    location ^~ /api/ {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        return 403 '{"type":"urn:mallverse:problem:https_required","title":"Forbidden","status":403,"code":"https_required","request_id":null}';
+    }
+
+    # Catch uppercase/mixed-case API paths over plaintext (e.g., /API/v1/...).
+    location ~* ^/api(?:/|$) {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        return 403 '{"type":"urn:mallverse:problem:https_required","title":"Forbidden","status":403,"code":"https_required","request_id":null}';
+    }
+
+    # Internal-only code so rejected malformed plaintext `/api/*` paths return JSON 404, not HTML.
+    error_page 418 =404 @http_api_error_404;
+
+    # Block private/premium/unsafe paths on HTTP before redirecting anything.
+    if ($mallverse_path_reject = "api_404") {
+        return 418;
+    }
+    if ($mallverse_path_reject = "html_404") {
+        return 404;
+    }
+
+    # Redirect ONLY safe browser navigation methods to the fixed canonical HTTPS origin.
+    location / {
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 403;
+        }
+        return 301 https://__MALLVERSE_HOST__$request_uri;
+    }
+
+    # Plaintext API JSON 404 (intentionally omits HSTS over non-TLS HTTP).
+    location @http_api_error_404 {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        return 404 '{"type":"urn:mallverse:problem:http_404","title":"Not Found","status":404,"code":"http_404","request_id":null}';
+    }
+}
+
+# ---------------------------------------------------------------------------
+# A3. Canonical HTTPS (:443) — Production same-origin server
+# ---------------------------------------------------------------------------
+server {
+    # Separate IPv4 and IPv6 sockets prevent ::ffff: mapped client addresses.
+    listen 0.0.0.0:443 ssl;
+    listen [::]:443 ssl ipv6only=on;
+    http2 on;   # Nginx >= 1.25.1; on older Nginx use `listen ... ssl http2;`
+    server_name __MALLVERSE_HOST__;
+
+    ssl_certificate     __MALLVERSE_TLS_CERT__;
+    ssl_certificate_key __MALLVERSE_TLS_KEY__;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+    ssl_session_timeout 10m;
+    ssl_session_cache   shared:mallverse_ssl:10m;
+
+    server_tokens off;
+    autoindex off;
+    absolute_redirect off;
+    port_in_redirect off;
+    merge_slashes off;   # Keep repeated `//` visible so raw-path rejection catches them.
+
+    sendfile on;
+    tcp_nopush on;
+    keepalive_timeout 30s;
+    client_body_timeout 10s;
+    client_header_timeout 10s;
+    send_timeout 15s;
+    client_max_body_size 16k;   # No file uploads; auth JSON limit is 8192 bytes.
+
+    # Suitable text compression ONLY. Binary media (GLB, HDR, WebP, JPEG, PNG, WOFF2)
+    # is intentionally excluded from `gzip_types` and further disabled in media locations.
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_proxied off;
+    gzip_types
+        text/plain
+        text/css
+        text/javascript
+        application/javascript
+        application/json
+        application/problem+json
+        image/svg+xml;
+
+    access_log __MALLVERSE_ACCESS_LOG__ mallverse_safe;
+    error_log  __MALLVERSE_ERROR_LOG__ warn;
+
+    # Public static frontend build ONLY (`release/public`). Laravel app/,
+    # vendor/, storage/, deploy/, and .env live outside this directory.
+    root __MALLVERSE_RELEASE_ROOT__/public;
+
+    # Default static HTML error pages (overridden to JSON inside API locations).
+    error_page 400 /_mallverse_error/400.html;
+    error_page 403 /_mallverse_error/403.html;
+    error_page 404 /_mallverse_error/404.html;
+    error_page 500 502 503 504 /_mallverse_error/50x.html;
+    # Internal-only redirect code so rejected raw `/api/*` paths return JSON 404, not HTML.
+    error_page 418 =404 @api_error_404;
+
+    # -----------------------------------------------------------------------
+    # Server-level rewrite-phase guards (execute BEFORE any `location ^~`!)
+    # -----------------------------------------------------------------------
+    # Enforce exact canonical Host (matching optional explicit :443).
+    if ($http_host !~* "^__MALLVERSE_HOST_REGEX__(?::443)?$") {
+        return 400;
+    }
+
+    # Reject disallowed raw paths before prefix locations can match.
+    if ($mallverse_path_reject = "api_404") {
+        return 418;
+    }
+    if ($mallverse_path_reject = "html_404") {
+        return 404;
+    }
+
+    # -----------------------------------------------------------------------
+    # B. Explicit private/premium-preview path rejections (decoded URI layer)
+    # -----------------------------------------------------------------------
+    location = /__premium-preview {
+        return 404;
+    }
+    location ^~ /__premium-preview/ {
+        return 404;
+    }
+    location = /.premium-preview {
+        return 404;
+    }
+    location ^~ /.premium-preview/ {
+        return 404;
+    }
+    location = /up {
+        return 404;
+    }
+    location ^~ /storage/ {
+        return 404;
+    }
+
+    # -----------------------------------------------------------------------
+    # C. Same-origin Laravel API routing (never falls through to React HTML)
+    #    - Preserves exact method, body, query string, Origin, Cookie, CSRF.
+    #    - No trailing-slash 301 redirects.
+    #    - No FastCGI caching.
+    #    - `fastcgi_intercept_errors off` preserves Laravel JSON error payloads.
+    #    - Do NOT include `mallverse-doc-headers.conf` here (avoids duplicate
+    #      HSTS and conflicting CSP/Referrer-Policy with Laravel).
+    #    - Do NOT pass empty-string HTTP_FORWARDED / HTTP_X_FORWARDED_* params
+    #      into FastCGI if TRUSTED_PROXIES is ever enabled (Symfony treats empty
+    #      $_SERVER['HTTP_...'] entries as present and fails with 400).
+    # -----------------------------------------------------------------------
+    location ^~ /api/v1/auth/ {
+        gzip off;   # BREACH mitigation + small JSON auth payloads.
+        client_max_body_size 16k;
+        fastcgi_intercept_errors off;
+        fastcgi_no_cache 1;
+        fastcgi_cache_bypass 1;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_connect_timeout 3s;
+        fastcgi_send_timeout 10s;
+        fastcgi_read_timeout 15s;
+
+        error_page 400 =400 @api_error_400;
+        error_page 403 =403 @api_error_403;
+        error_page 404 =404 @api_error_404;
+        error_page 413 =413 @api_error_413;
+        error_page 500 502 503 504 @api_error_50x;
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME __MALLVERSE_RELEASE_ROOT__/backend-laravel/public/index.php;
+        fastcgi_param DOCUMENT_ROOT   __MALLVERSE_RELEASE_ROOT__/backend-laravel/public;
+        fastcgi_param SCRIPT_NAME     /index.php;
+        fastcgi_param REQUEST_URI     $request_uri;
+        fastcgi_param QUERY_STRING    $query_string;
+        fastcgi_param REQUEST_METHOD  $request_method;
+        fastcgi_param HTTPS           on;
+        fastcgi_param SERVER_PORT     443;
+        fastcgi_param HTTP_HOST       $http_host;
+        fastcgi_param HTTP_PROXY      "";
+
+        fastcgi_pass unix:__MALLVERSE_PHP_FPM_SOCK__;
+    }
+
+    location ^~ /api/ {
+        client_max_body_size 64k;
+        fastcgi_intercept_errors off;
+        fastcgi_no_cache 1;
+        fastcgi_cache_bypass 1;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_connect_timeout 3s;
+        fastcgi_send_timeout 10s;
+        fastcgi_read_timeout 15s;
+
+        error_page 400 =400 @api_error_400;
+        error_page 403 =403 @api_error_403;
+        error_page 404 =404 @api_error_404;
+        error_page 413 =413 @api_error_413;
+        error_page 500 502 503 504 @api_error_50x;
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME __MALLVERSE_RELEASE_ROOT__/backend-laravel/public/index.php;
+        fastcgi_param DOCUMENT_ROOT   __MALLVERSE_RELEASE_ROOT__/backend-laravel/public;
+        fastcgi_param SCRIPT_NAME     /index.php;
+        fastcgi_param REQUEST_URI     $request_uri;
+        fastcgi_param QUERY_STRING    $query_string;
+        fastcgi_param REQUEST_METHOD  $request_method;
+        fastcgi_param HTTPS           on;
+        fastcgi_param SERVER_PORT     443;
+        fastcgi_param HTTP_HOST       $http_host;
+        fastcgi_param HTTP_PROXY      "";
+
+        fastcgi_pass unix:__MALLVERSE_PHP_FPM_SOCK__;
+    }
+
+    location = /api {
+        client_max_body_size 16k;
+        fastcgi_intercept_errors off;
+        fastcgi_no_cache 1;
+        fastcgi_cache_bypass 1;
+        fastcgi_hide_header X-Powered-By;
+        fastcgi_connect_timeout 3s;
+        fastcgi_send_timeout 10s;
+        fastcgi_read_timeout 15s;
+
+        error_page 400 =400 @api_error_400;
+        error_page 403 =403 @api_error_403;
+        error_page 404 =404 @api_error_404;
+        error_page 413 =413 @api_error_413;
+        error_page 500 502 503 504 @api_error_50x;
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME __MALLVERSE_RELEASE_ROOT__/backend-laravel/public/index.php;
+        fastcgi_param DOCUMENT_ROOT   __MALLVERSE_RELEASE_ROOT__/backend-laravel/public;
+        fastcgi_param SCRIPT_NAME     /index.php;
+        fastcgi_param REQUEST_URI     $request_uri;
+        fastcgi_param QUERY_STRING    $query_string;
+        fastcgi_param REQUEST_METHOD  $request_method;
+        fastcgi_param HTTPS           on;
+        fastcgi_param SERVER_PORT     443;
+        fastcgi_param HTTP_HOST       $http_host;
+        fastcgi_param HTTP_PROXY      "";
+
+        fastcgi_pass unix:__MALLVERSE_PHP_FPM_SOCK__;
+    }
+
+    # Catch mixed-case API routes (e.g., /API/v1/...) as JSON 404, never HTML.
+    location ~* ^/api(?:/|$) {
+        return 418;
+    }
+
+    # -----------------------------------------------------------------------
+    # D. Approved static assets (nested regex inside `^~` avoids outer `^~`
+    #    shadowing AND prevents directory listing / 301 dir redirects!)
+    #    - Content-hashed /assets/*: 1-year immutable ONLY on verified hashed
+    #      files (200/304; NO `always` on Cache-Control so errors stay no-store).
+    #    - Unhashed /models/* (.glb) and /textures/* (.jpg/.jpeg/.png/.webp/.hdr):
+    #      Cache-Control: no-cache, gzip off, byte-range preserved (`Accept-Ranges: bytes`).
+    # -----------------------------------------------------------------------
+    location ^~ /assets/ {
+        location ~ ^/assets/[A-Za-z0-9._-]+-[A-Za-z0-9_-]{8}\.(?:js|mjs|css|webp|woff2)$ {
+            if ($request_method !~ ^(GET|HEAD)$) {
+                return 405;
+            }
+            error_page 405 =405 @html_error_405;
+            try_files $uri =404;
+
+            add_header Cache-Control "public, max-age=31536000, immutable";   # Intentionally omits `always`.
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header Referrer-Policy "no-referrer" always;
+            add_header Strict-Transport-Security "max-age=300" always;
+        }
+        # Any non-matching /assets/* path (unhashed, directory, or unexpected ext) returns 404.
+        return 404;
+    }
+
+    location ^~ /models/ {
+        location ~ ^/models/.+\.glb$ {
+            if ($request_method !~ ^(GET|HEAD)$) {
+                return 405;
+            }
+            error_page 405 =405 @html_error_405;
+            gzip off;
+            try_files $uri =404;
+
+            add_header Cache-Control "no-cache";   # Unhashed assets revalidate before reuse.
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header Referrer-Policy "no-referrer" always;
+            add_header Strict-Transport-Security "max-age=300" always;
+        }
+        # Non-GLB paths and directories return explicit 404 (no autoindex, no 301).
+        return 404;
+    }
+
+    location ^~ /textures/ {
+        location ~ ^/textures/.+\.(?:jpg|jpeg|png|webp|hdr)$ {
+            if ($request_method !~ ^(GET|HEAD)$) {
+                return 405;
+            }
+            error_page 405 =405 @html_error_405;
+            gzip off;
+            try_files $uri =404;
+
+            add_header Cache-Control "no-cache";   # Unhashed assets revalidate before reuse.
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header Referrer-Policy "no-referrer" always;
+            add_header Strict-Transport-Security "max-age=300" always;
+        }
+        # Non-texture paths and directories return explicit 404 (no autoindex, no 301).
+        return 404;
+    }
+
+    # Pre-launch robots.txt: disallows crawling. NOT an access-control boundary.
+    location = /robots.txt {
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 405;
+        }
+        error_page 405 =405 @html_error_405;
+        default_type text/plain;
+        charset utf-8;
+        add_header Cache-Control "no-cache" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
+
+    # -----------------------------------------------------------------------
+    # E. Root HTML document — identical strict CSP & headers on `/` and `/index.html`
+    # -----------------------------------------------------------------------
+    location = / {
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 405;
+        }
+        error_page 405 =405 @html_error_405;
+        try_files /index.html =404;
+
+        add_header Cache-Control "no-cache" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+    }
+
+    location = /index.html {
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 405;
+        }
+        error_page 405 =405 @html_error_405;
+        try_files $uri =404;
+
+        add_header Cache-Control "no-cache" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+    }
+
+    # -----------------------------------------------------------------------
+    # F. Explicit 404 for all unknown non-API paths (hash-routed SPA)
+    # -----------------------------------------------------------------------
+    location / {
+        return 404;
+    }
+
+    # -----------------------------------------------------------------------
+    # Internal safe HTML error-page handlers (`Cache-Control: no-store` always)
+    # -----------------------------------------------------------------------
+    location = /_mallverse_error/400.html {
+        internal;
+        alias __MALLVERSE_ERROR_PAGES__/400.html;
+        default_type text/html;
+        charset utf-8;
+        add_header Cache-Control "no-store" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+    }
+
+    location = /_mallverse_error/403.html {
+        internal;
+        alias __MALLVERSE_ERROR_PAGES__/403.html;
+        default_type text/html;
+        charset utf-8;
+        add_header Cache-Control "no-store" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+    }
+
+    location = /_mallverse_error/404.html {
+        internal;
+        alias __MALLVERSE_ERROR_PAGES__/404.html;
+        default_type text/html;
+        charset utf-8;
+        add_header Cache-Control "no-store" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+    }
+
+    location = /_mallverse_error/50x.html {
+        internal;
+        alias __MALLVERSE_ERROR_PAGES__/50x.html;
+        default_type text/html;
+        charset utf-8;
+        add_header Cache-Control "no-store" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+    }
+
+    location @html_error_405 {
+        default_type text/plain;
+        charset utf-8;
+        add_header Allow "GET, HEAD" always;
+        add_header Cache-Control "no-store" always;
+        include __MALLVERSE_NGINX_SNIPPETS__/mallverse-doc-headers.conf;
+        return 405 "Method Not Allowed\n";
+    }
+
+    # -----------------------------------------------------------------------
+    # Internal gateway-generated API JSON error handlers (never HTML!)
+    # -----------------------------------------------------------------------
+    location @api_error_400 {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        add_header Strict-Transport-Security "max-age=300" always;
+        return 400 '{"type":"urn:mallverse:problem:http_400","title":"Bad Request","status":400,"code":"http_400","request_id":null}';
+    }
+
+    location @api_error_403 {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        add_header Strict-Transport-Security "max-age=300" always;
+        return 403 '{"type":"urn:mallverse:problem:http_403","title":"Forbidden","status":403,"code":"http_403","request_id":null}';
+    }
+
+    location @api_error_404 {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        add_header Strict-Transport-Security "max-age=300" always;
+        return 404 '{"type":"urn:mallverse:problem:http_404","title":"Not Found","status":404,"code":"http_404","request_id":null}';
+    }
+
+    location @api_error_413 {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        add_header Strict-Transport-Security "max-age=300" always;
+        return 413 '{"type":"urn:mallverse:problem:request_too_large","title":"Content Too Large","status":413,"code":"request_too_large","request_id":null}';
+    }
+
+    location @api_error_50x {
+        default_type application/problem+json;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Content-Security-Policy "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+        add_header Strict-Transport-Security "max-age=300" always;
+        return 503 '{"type":"urn:mallverse:problem:service_not_ready","title":"Service Unavailable","status":503,"code":"service_not_ready","request_id":null}';
+    }
+}

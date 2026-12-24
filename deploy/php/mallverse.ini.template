@@ -1,0 +1,57 @@
+; MallVerse — Production PHP-FPM 8.4 INI Overrides Template (NOT ACTIVATED)
+;
+; Scope this file to the PHP-FPM SAPI (e.g. /etc/php/8.4/fpm/conf.d/99-mallverse.ini).
+; Do NOT apply blindly to PHP CLI where Composer/Artisan need `opcache.enable_cli=0`,
+; higher memory, or `max_execution_time=0`.
+;
+; Memory, worker, and timeout values are provisional and host-dependent.
+;
+; Required extensions & capabilities on PHP 8.4 FPM SAPI:
+;   - Core/Composer: ctype, dom, fileinfo, filter, hash, iconv, json, libxml,
+;                    mbstring, openssl, pcre, session, tokenizer
+;   - MallVerse app: pdo, pdo_pgsql, pgsql, intl (ICU UTS-46 + Normalizer),
+;                    posix (posix_geteuid), and libargon2 (PASSWORD_ARGON2ID)
+;   - Note: `ext-sodium` is NOT universally required for PASSWORD_ARGON2ID.
+
+; --- Information disclosure & error handling ---
+; Retain full E_ALL logging (including deprecations) without ever displaying them.
+expose_php = Off
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+error_reporting = E_ALL
+html_errors = Off
+zend.assertions = -1
+
+; --- Request parsing & execution limits ---
+cgi.fix_pathinfo = 0
+file_uploads = Off
+upload_max_filesize = 0
+post_max_size = 1M
+max_input_vars = 100
+max_input_time = 10
+max_execution_time = 15
+; Provisional: accommodates 64 MiB Argon2id memory_cost + Laravel framework overhead.
+memory_limit = 256M
+
+; --- Hardening ---
+allow_url_fopen = Off
+allow_url_include = Off
+enable_dl = Off
+
+; --- Native PHP session defaults (defense-in-depth; MallVerse uses DB-backed __Host-mallverse_session) ---
+session.use_strict_mode = 1
+session.use_only_cookies = 1
+session.cookie_httponly = 1
+session.cookie_secure = 1
+session.cookie_samesite = Lax
+
+; --- OPcache (requires graceful PHP-FPM reload on every release swap!) ---
+opcache.enable = 1
+opcache.enable_cli = 0
+opcache.validate_timestamps = 0
+opcache.memory_consumption = 128
+opcache.interned_strings_buffer = 16
+opcache.max_accelerated_files = 10000
+opcache.save_comments = 1
+opcache.jit = 0

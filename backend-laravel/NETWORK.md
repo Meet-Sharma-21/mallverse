@@ -34,7 +34,7 @@ A bad network configuration returns 503 `service_not_ready`. A missing or unappr
 | Strict-Transport-Security | `max-age=300` initially, only after successful host and HTTPS validation, including downstream errors | Same value on valid HTTPS, including edge-generated responses. Avoid any second value on API responses. |
 | Content-Security-Policy | `default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'` | Candidate below, including SPA fallback documents |
 | X-Content-Type-Options | `nosniff` | `nosniff`, also on correctly typed JS, CSS, WebP and GLB resources |
-| Referrer-Policy | `no-referrer` | `strict-origin-when-cross-origin` |
+| Referrer-Policy | `no-referrer` | `no-referrer` |
 | X-Frame-Options | `DENY` | `DENY` |
 | Permissions-Policy | `camera=(), microphone=(), geolocation=()` | Same |
 

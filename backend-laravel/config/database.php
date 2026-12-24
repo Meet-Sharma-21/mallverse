@@ -8,6 +8,111 @@ $connectTimeout = env('DB_CONNECT_TIMEOUT');
 $connectTimeout = is_string($connectTimeout) && preg_match('/\A(?:[2-9]|10)\z/', $connectTimeout)
     ? (int) $connectTimeout : 3;
 
+$pgsqlLocal = in_array(env('APP_ENV'), ['local', 'testing'], true);
+$pgsqlHost = env('DB_HOST', '127.0.0.1');
+$pgsqlUrl = env('DB_URL');
+$pgsqlSslMode = env('DB_SSLMODE');
+$pgsqlSslMode = ($pgsqlSslMode === null || $pgsqlSslMode === '')
+    ? ($pgsqlLocal ? 'prefer' : 'verify-full')
+    : $pgsqlSslMode;
+
+$normalizePgSslFile = static function (mixed $raw, bool $checkPrivateKeyMode = false): ?string {
+    if ($raw === null || $raw === '') {
+        return null;
+    }
+    if (! is_string($raw) || preg_match('~\A/(?:[^\x00-\x1f\x7f;\'"\\\\,\s]+)\z~D', $raw) !== 1
+        || preg_match('~/(?:\.|\.\.)(?:/|$)~D', $raw) === 1
+        || ! is_file($raw) || ! is_readable($raw)) {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    if ($checkPrivateKeyMode) {
+        clearstatcache(true, $raw);
+        $perms = @fileperms($raw);
+        $owner = @fileowner($raw);
+        $euid = function_exists('posix_geteuid') ? posix_geteuid() : null;
+        if ($perms === false || $owner === false) {
+            throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+        }
+        // Match libpq fe-secure-openssl.c rules:
+        // - root-owned keys may grant restricted group read (e.g. 0640/0440), never g+wx/o+rwx.
+        // - runtime-owned keys must forbid all group/other and execute bits (e.g. 0600/0400).
+        // - keys owned by any other user are rejected.
+        if ($owner === 0) {
+            if (($perms & 0137) !== 0) {
+                throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+            }
+        } elseif ($euid !== null && $owner !== $euid) {
+            throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+        } elseif (($perms & 0177) !== 0) {
+            throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+        }
+    }
+
+    return $raw;
+};
+
+$pgsqlPort = env('DB_PORT', '5432');
+$pgsqlDatabase = env('DB_DATABASE', 'laravel');
+$pgsqlCharset = env('DB_CHARSET', 'utf8');
+
+$pgsqlRootCertRaw = env('DB_SSLROOTCERT');
+$pgsqlSslRootCert = null;
+if ($pgsqlRootCertRaw !== null && $pgsqlRootCertRaw !== '') {
+    $pgsqlSslRootCert = $pgsqlRootCertRaw === 'system'
+        ? 'system'
+        : $normalizePgSslFile($pgsqlRootCertRaw);
+}
+$pgsqlSslCert = $normalizePgSslFile(env('DB_SSLCERT'));
+$pgsqlSslKey = $normalizePgSslFile(env('DB_SSLKEY'), true);
+
+if (($pgsqlSslCert === null) !== ($pgsqlSslKey === null)) {
+    throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+}
+
+if (! $pgsqlLocal) {
+    if ($pgsqlUrl !== null && $pgsqlUrl !== '') {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    if (! is_string($pgsqlHost) || $pgsqlHost === ''
+        || preg_match('~[\x00-\x1f\x7f;\'"\\\\\s,]~', $pgsqlHost) === 1
+        || preg_match('~/(?:\.|\.\.)(?:/|$)~D', $pgsqlHost) === 1) {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    $validPort = (is_string($pgsqlPort) && preg_match('/\A[1-9][0-9]{0,4}\z/D', $pgsqlPort) === 1 && (int) $pgsqlPort <= 65535)
+        || (is_int($pgsqlPort) && $pgsqlPort >= 1 && $pgsqlPort <= 65535);
+    if (! $validPort) {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    if (! is_string($pgsqlDatabase) || preg_match('/\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,62}\z/D', $pgsqlDatabase) !== 1) {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    if (! is_string($pgsqlCharset) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9_-]{0,31}\z/D', $pgsqlCharset) !== 1) {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    $pgsqlPort = (string) $pgsqlPort;
+    $isUnixSocket = str_starts_with($pgsqlHost, '/');
+    if ($isUnixSocket) {
+        if (! in_array($pgsqlSslMode, ['disable', 'verify-full'], true)) {
+            throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+        }
+    } elseif ($pgsqlSslMode !== 'verify-full') {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+    if ($pgsqlSslMode === 'disable' && ($pgsqlSslCert !== null || $pgsqlSslRootCert !== null)) {
+        throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+    }
+} elseif (! is_string($pgsqlSslMode)
+    || ! in_array($pgsqlSslMode, ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'], true)) {
+    throw new RuntimeException('Invalid PostgreSQL TLS configuration.');
+}
+
+$pgsqlSslConfig = array_filter([
+    'sslmode' => $pgsqlSslMode,
+    'sslrootcert' => $pgsqlSslRootCert,
+    'sslcert' => $pgsqlSslCert,
+    'sslkey' => $pgsqlSslKey,
+], static fn (?string $value): bool => $value !== null);
+
 return [
 
     /*
@@ -91,17 +196,17 @@ return [
 
         'pgsql' => [
             'driver' => 'pgsql',
-            'url' => env('DB_URL'),
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '5432'),
-            'database' => env('DB_DATABASE', 'laravel'),
+            'url' => $pgsqlLocal ? $pgsqlUrl : null,
+            'host' => $pgsqlHost,
+            'port' => $pgsqlPort,
+            'database' => $pgsqlDatabase,
             'username' => env('DB_USERNAME', 'root'),
             'password' => env('DB_PASSWORD', ''),
-            'charset' => env('DB_CHARSET', 'utf8'),
+            'charset' => $pgsqlCharset,
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
-            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            ...$pgsqlSslConfig,
             'options' => [PDO::ATTR_TIMEOUT => $connectTimeout],
         ],
 

@@ -1,0 +1,82 @@
+; MallVerse — Dedicated PHP-FPM 8.4 Pool Configuration Template (NOT ACTIVATED)
+;
+; Placeholders to substitute during deployment provisioning:
+;   __MALLVERSE_PHP_USER__         Dedicated runtime user (e.g. mallverse-php)
+;   __MALLVERSE_PHP_GROUP__        Dedicated runtime group (e.g. mallverse-php)
+;   __MALLVERSE_WEB_USER__         Nginx worker user (e.g. www-data or mallverse-web)
+;   __MALLVERSE_WEB_GROUP__        Nginx worker group (e.g. www-data or mallverse-web)
+;   __MALLVERSE_PHP_FPM_SOCK__     Unix socket path (e.g. /run/php/mallverse-php8.4-fpm.sock)
+;   __MALLVERSE_SHARED_STORAGE__   Canonical REAL path (NO symlinks in any ancestor!),
+;                                  e.g. /srv/mallverse/shared/storage
+;
+; Runtime & security requirements:
+;   - Single-request-per-worker process model (PHP-FPM prefork workers).
+;     Do NOT run MallVerse in multi-threaded MPM/async shared-process workers:
+;     `AuthLimiter::createPrivateFile()` temporarily sets process-wide umask(0077).
+;   - Dedicated non-root UID/GID not shared with unrelated applications.
+;   - Local durable POSIX filesystem for `auth-production/` (no NFS/SMB/EFS/tmpfs):
+;     parent directories owned by root or __MALLVERSE_PHP_USER__ without g/o write,
+;     `auth-production/` mode 0700, `buckets.json` and `*.lock` mode 0600, nlink=1.
+;     Preserve `buckets.lock`, `argon-0.lock`, `argon-1.lock` inodes across restarts.
+;   - Release-specific `bootstrap/cache/` MUST NOT be shared across incompatible releases.
+;   - Argon2id sizing: each hash/verify uses 65,536 KiB (64 MiB) RAM, capped to 2
+;     concurrent slots per host (~128 MiB peak hashing memory). Note PASSWORD_ARGON2ID
+;     comes from PHP built with libargon2; `ext-sodium` is NOT universally required.
+;   - Laravel 12 natively honors `LARAVEL_STORAGE_PATH` in `Application::storagePath()`,
+;     and `backend-laravel/public/index.php` validates `LARAVEL_STORAGE_PATH`
+;     (canonical real directory path with no symlink ancestors) before checking
+;     `framework/maintenance.php`, falling back to `__DIR__.'/../storage'` when unset.
+;     Also export `LARAVEL_STORAGE_PATH` when running `php artisan config:cache`.
+
+[mallverse]
+user  = __MALLVERSE_PHP_USER__
+group = __MALLVERSE_PHP_GROUP__
+
+listen       = __MALLVERSE_PHP_FPM_SOCK__
+listen.owner = __MALLVERSE_WEB_USER__
+listen.group = __MALLVERSE_WEB_GROUP__
+listen.mode  = 0660
+
+; Provisional, host-dependent worker counts (tune to target RAM and load tests).
+; Example assumes a small 1-2 GiB VPS reserving >= 128 MiB for 2 Argon2id slots.
+pm                   = dynamic
+pm.max_children      = 8
+pm.start_servers     = 2
+pm.min_spare_servers = 2
+pm.max_spare_servers = 4
+pm.max_requests      = 500
+
+; Request and graceful-shutdown timeouts.
+request_terminate_timeout = 15s
+request_slowlog_timeout   = 5s
+slowlog                   = __MALLVERSE_SHARED_STORAGE__/logs/php-fpm-slow.log
+
+; Only execute PHP files (Nginx additionally hardcodes public/index.php).
+security.limit_extensions = .php
+
+; Do not inherit arbitrary host shell environment variables.
+clear_env = yes
+env[LARAVEL_STORAGE_PATH] = __MALLVERSE_SHARED_STORAGE__
+
+; Capture worker diagnostics without exposing them to HTTP clients.
+catch_workers_output    = yes
+decorate_workers_output = no
+
+; Hardened runtime overrides enforced at pool level (cannot be lowered by app code).
+php_admin_flag[expose_php]              = off
+php_admin_flag[display_errors]          = off
+php_admin_flag[display_startup_errors]  = off
+php_admin_flag[log_errors]              = on
+php_admin_flag[html_errors]             = off
+php_admin_flag[file_uploads]            = off
+php_admin_flag[cgi.fix_pathinfo]        = off
+php_admin_value[error_log]              = __MALLVERSE_SHARED_STORAGE__/logs/php-fpm-error.log
+php_admin_value[memory_limit]           = 256M
+php_admin_value[post_max_size]          = 1M
+php_admin_value[upload_max_filesize]    = 0
+php_admin_value[max_execution_time]     = 15
+php_admin_value[max_input_time]         = 10
+php_admin_value[max_input_vars]         = 100
+
+; `open_basedir` is intentionally omitted by default: verify thoroughly against
+; AuthLimiter ancestor `lstat()` traversal before enabling on a target host.

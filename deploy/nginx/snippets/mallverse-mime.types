@@ -1,0 +1,44 @@
+# MallVerse — Additive Nginx MIME types
+#
+# Include this file inside the `http { ... }` block IMMEDIATELY AFTER the
+# distribution's standard `include /etc/nginx/mime.types;`.
+#
+# NEVER include this file inside a `server { ... }` or `location { ... }` block:
+# Nginx treats `types { ... }` in a nested scope as a FULL replacement of the
+# inherited MIME table rather than an extension.
+#
+# Expected standard types supplied by `/etc/nginx/mime.types` (do not replace
+# the system table; verify these on the target host with `nginx -T`):
+#   - HTML:                    text/html                    html htm
+#   - JavaScript & workers:    text/javascript              js   (or application/javascript on older distros)
+#   - CSS:                     text/css                     css
+#   - JPEG:                    image/jpeg                   jpeg jpg
+#   - PNG:                     image/png                    png
+#   - JSON / problem+json:     application/json             json (API sets exact headers in Laravel/Nginx)
+#   - Plain text (robots.txt): text/plain                   txt
+#   - Favicon:                 image/x-icon                 ico
+#
+# Note on duplicate-extension warnings:
+#   On newer Debian/Ubuntu/Alpine Nginx builds, `mjs`, `webp`, `woff`, or `woff2`
+#   may already exist in `/etc/nginx/mime.types`. Duplicate lines cause a harmless
+#   `[warn] duplicate extension` message from `nginx -t`; remove any line already
+#   defined with the exact same MIME type on the target host.
+
+types {
+    # ES modules / module workers (if served with .mjs; current build emits .js).
+    text/javascript                 mjs;
+
+    # 3D models (glTF 2.0 binary).
+    model/gltf-binary               glb;
+
+    # Radiance RGBE HDR environment maps (read as binary ArrayBuffer by RGBELoader).
+    image/vnd.radiance              hdr;
+
+    # WebP images (hashed catalogue/gallery/arrival imagery).
+    image/webp                      webp;
+
+    # Webfonts (no custom font files bundled yet; future-proofed).
+    font/woff2                      woff2;
+    font/woff                       woff;
+    font/ttf                        ttf;
+}

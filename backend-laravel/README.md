@@ -42,7 +42,7 @@ php artisan serve --host=127.0.0.1 --port=8001
 
 ## HTTP contract
 
-Laravel registers `routes/api.php` under `/api` in `bootstrap/app.php`. Use the canonical paths below. The framework's separate `/up` route is outside this contract.
+Laravel registers `routes/api.php` under `/api` in `bootstrap/app.php`. Use the canonical paths below. Default Laravel `/` welcome and `/up` health routes are unregistered.
 
 | GET path | HTTP 200 JSON | Dependency |
 | --- | --- | --- |

@@ -27,6 +27,7 @@ final class TestEnvironmentGuardTest extends TestCase
     #[DataProvider('unsafeSettings')]
     public function test_unsafe_settings_stop_before_connection(string $key, string $value): void
     {
+        DB::disconnect();
         DB::shouldReceive('selectOne')->never();
         config([$key => $value]);
         $this->expectException(RuntimeException::class);
@@ -36,6 +37,7 @@ final class TestEnvironmentGuardTest extends TestCase
 
     public function test_live_identity_must_also_match(): void
     {
+        DB::disconnect();
         DB::shouldReceive('selectOne')->once()->andReturn((object) [
             'database' => 'mallverse_laravel_test',
             'username' => 'mallverse_laravel_test_app',

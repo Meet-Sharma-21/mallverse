@@ -56,6 +56,7 @@ final class ApiContractTest extends TestCase
 
     public function test_database_failure_is_sanitized_and_liveness_survives(): void
     {
+        DB::disconnect();
         DB::shouldReceive('selectOne')->once()->andThrow(new PDOException('private driver detail'));
         $response = $this->get('/api/v1/health/ready', ['X-Request-ID' => 'forged']);
         $this->assertProblem($response, 503, 'service_not_ready', 'Catalogue service is not ready.');
@@ -80,6 +81,7 @@ final class ApiContractTest extends TestCase
             'version_present' => true, 'readable' => 9,
         ];
         $row->$field = $value;
+        DB::disconnect();
         DB::shouldReceive('selectOne')->once()->andReturn($row);
         $this->assertProblem($this->get('/api/v1/health/ready'), 503, 'service_not_ready', 'Catalogue service is not ready.');
     }

@@ -17,7 +17,6 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
-        health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend([ApiRequest::class, NetworkBoundary::class, ApiBrowserPolicy::class, CustomerRequest::class]);
@@ -26,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(ApiProblem::render(...));
         $exceptions->report(function (Throwable $error) {
-            if (! request()->is('api', 'api/*')) {
+            if (! app()->bound('request') || ! request()->is('api', 'api/*')) {
                 return null;
             }
 
