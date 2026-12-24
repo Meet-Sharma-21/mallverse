@@ -24,7 +24,7 @@ final class CustomerRequest
             }
             if ($request->is('api/v1/auth/register', 'api/v1/auth/login')) {
                 $this->checkBody($request);
-                app(AuthLimiter::class)->address($request->ip() ?: 'unknown');
+                app(AuthLimiter::class)->address($request->ip());
             }
         }
 

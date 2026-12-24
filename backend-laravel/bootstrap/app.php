@@ -30,10 +30,15 @@ return Application::configure(basePath: dirname(__DIR__))
                 return null;
             }
 
-            Log::error('request_failed', [
+            $context = [
                 'request_id' => request()->attributes->get('request_id'),
                 'error_type' => $error::class,
-            ]);
+            ];
+            try {
+                Log::error('request_failed', $context);
+            } catch (Throwable) {
+                // The reporter runs before rendering. A failed sink must not replace the API error.
+            }
 
             return false;
         });
