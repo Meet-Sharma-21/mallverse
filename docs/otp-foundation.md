@@ -1,6 +1,6 @@
 # Unified email and mobile OTP foundation
 
-Phase 13.4B.3B.2A adds the forward schema. The OTP endpoints, client changes and delivery adapters described here are designs for later implementation.
+Phase 13.4B.3B.2A added the forward schema. Phase 13.4B.3B.4 adds the Laravel OTP endpoints and local delivery. Frontend activation remains a separate phase.
 
 ## Customer identity and existing sign-in
 
@@ -31,7 +31,7 @@ At verification, lock the matching slot with `SELECT ... FOR UPDATE` and check t
 
 Cap the local store at 1,000 challenge slots, with race-safe admission through the durable limiter. Fail closed for new slots if capacity or limiter checks are unavailable. Keep terminal slots through expiry to retain timing and single-use state, then delete expired slots in bounded batches under the maintenance role. The runtime has column-scoped insert/update permissions on challenge records and no delete or DDL access.
 
-## Proposed API
+## API
 
 Both routes take JSON and a known request length. Accept only the specified fields. The selected channel controls validation. Reuse the existing normalized ASCII email and IDNA rules, or validate a mobile string as canonical E.164. Clients cannot set the challenge purpose.
 
@@ -42,7 +42,7 @@ Both routes take JSON and a known request length. Accept only the specified fiel
 
 Use `422 invalid_request` for malformed input, generic `401 invalid_otp` for wrong, expired, exhausted, consumed, superseded or ineligible challenges, `429 rate_limited` with integer `Retry-After` for cooldowns and quotas, and `503 service_not_ready` for unavailable delivery. Keep existing wire-method, framing and size checks, trusted Origin and CSRF marker, problem JSON, request IDs and `Cache-Control: no-store`. Return a generic availability response without provider diagnostics.
 
-Update the account client parser and display before activation. Allow nullable email and a validated masked phone hint, use a guest-safe avatar label, and support the same identity when `/auth/me` restores a phone-only session. Keep the email/password login contract working.
+The mobile endpoint expects canonical `+91` followed by ten ASCII digits starting with 6–9. The frontend normalizer produces this form. `GET /api/v1/auth/me` returns the existing `id` and `email` fields and includes `masked_phone` when a phone is present. Before frontend activation, connect OTP verification to session restoration and check the customer display. Allow nullable email and a validated masked phone hint, use a guest-safe avatar label, and support the same identity when `/auth/me` restores a phone-only session. Keep the email/password login contract working.
 
 ## OTP security and delivery
 
@@ -61,7 +61,9 @@ The sole migration is `backend-laravel/database/forward/otp/2026_12_31_000001_ad
 
 The migration and batch-2 ledger insert commit together. Rollback is refused even if the new tables appear empty. Resolve errors with a reviewed forward repair that preserves identities and sessions. If the transaction fails or the connection drops, inspect the qualified ledger and schema read-only before retrying. An indeterminate response can occur after a commit. Keep writes paused until the state is verified.
 
-## Later development execution
+## Historical development migration procedure
+
+Phase 13.4B.3B.2B already applied batch 2 to the approved development database. The procedure below records how that execution was gated.
 
 1. Obtain separate owner authorization and a maintenance window. Pause Vite and direct Laravel writes, queue workers, scheduled jobs, importers and other database writers. Keep PostgreSQL running.
 2. Verify PostgreSQL 17.12, port `55432`, cluster `7720525215699676141`, database `mallverse_laravel_dev` with OID `16859`, migration owner `mallverse_laravel_migrator`, historical revision `0002_customer_auth`, and the sole batch-1 marker `0000_00_00_000000_adopt_0002_customer_auth` in `mallverse_history.migrations`.
@@ -76,4 +78,37 @@ The migration and batch-2 ledger insert commit together. Rollback is refused eve
    ```
 
    After the approved recovery verification, type `MIGRATE OTP FOUNDATION mallverse_laravel_dev 16859` at the prompt. Expect `OTP foundation applied in Laravel batch 2.`
-5. Verify the batch-1 marker and the exact new batch-2 migration in `mallverse_history.migrations`, the unchanged Alembic revision, existing UUIDs, password hashes, sessions and catalogue, the new constraints and narrow grants. Check health and proxy routing before resuming writers. Use the existing auth route and catalogue checks read-only. OTP endpoints are still out of scope.
+5. Verify the batch-1 marker and the exact new batch-2 migration in `mallverse_history.migrations`, the unchanged Alembic revision, existing UUIDs, password hashes, sessions and catalogue, the new constraints and narrow grants. Check health and proxy routing before resuming writers. Use the existing auth route and catalogue checks read-only. This step documented schema verification for Phase 13.4B.3B.2B.
+
+## Local API enablement and verification
+
+OTP delivery defaults to disabled. For intentional browser testing, create a dedicated directory outside the repository, web root, and recovery or backup directories. Keep it owner-only with mode `0700` and exclude it from machine backups as well. Set these values privately in the local Laravel configuration:
+
+| Setting | Local value |
+| --- | --- |
+| `OTP_DELIVERY` | `spool` |
+| `OTP_SPOOL_DIRECTORY` | Canonical absolute path to the private directory |
+| `OTP_IDENTITY_KEY` | Independent base64-encoded 32 random bytes. Keep stable across digest-key rotations |
+| `OTP_DIGEST_KEY` | A different base64-encoded 32 random bytes |
+| `OTP_KEY_VERSION` | Positive integer. Start at 1 |
+
+The local spool only stores the code and expiry under the exact challenge UUID. Use a private interactive terminal to retrieve it once. The command consumes the message before displaying the code.
+
+```sh
+cd ~/mallverse/backend-laravel
+/opt/homebrew/opt/php@8.4/bin/php artisan otp:spool-read CHALLENGE_UUID
+```
+
+Issuing a replacement removes the superseded message. Retrieval and delivery purge expired messages. For automatic cleanup between requests during a local testing session, run `php artisan schedule:work` in a separate local terminal. It invokes `otp:spool-purge` every minute while local spool delivery is enabled. The same purge command is available for manual cleanup and only touches the private spool. The fake adapter is available in automated testing. Staging and production reject both adapters and return `503` until an approved provider is implemented.
+
+To rotate a digest key while completing already issued challenges, use a new positive `OTP_KEY_VERSION` and configure `OTP_PREVIOUS_DIGEST_KEY`, `OTP_PREVIOUS_KEY_VERSION`, and `OTP_PREVIOUS_KEY_UNTIL` together. The last value is a Unix timestamp no more than five minutes ahead when loaded. Remove those settings after that cutoff. Keep the identity key stable so stored challenge identities and quota buckets retain their scope.
+
+The OTP quota ledger is separate from password throttling and is designed for workers on one host with shared private storage. The database serializes slot admission and verification. The application runtime has no slot delete grant. The bounded `OtpSlotMaintenance::prune` method is tested on the isolated owner connection and has no HTTP, CLI, or scheduled entry point. Live database maintenance needs a separately authorized runner under the schema owner. Expired rows continue to occupy slots until that maintenance runs, though a known identity can reuse its own slot.
+
+Run the HTTP tests in a disposable PostgreSQL fixture from `backend-laravel`:
+
+```sh
+/bin/bash scripts/verify_baseline.sh --otp-api
+/bin/bash scripts/verify_baseline.sh --otp-foundation
+/bin/bash scripts/verify_baseline.sh --disposable
+```

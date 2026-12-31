@@ -4,6 +4,7 @@ namespace App\Customer;
 
 use Illuminate\Database\Connection;
 use Illuminate\Support\Str;
+use LogicException;
 use SensitiveParameter;
 
 final class CustomerSessions
@@ -43,9 +44,7 @@ final class CustomerSessions
             throw AuthProblem::credentials();
         }
 
-        $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-        $digest = hash('sha256', $token);
-        $this->db->transaction(function () use ($account, $credentials, $presented, $digest, $seconds): void {
+        $token = $this->db->transaction(function () use ($account, $credentials, $presented, $seconds): string {
             $active = $this->db->table('mallverse.customers as c')
                 ->where('c.id', $account->id)->where('c.email', $credentials->email)
                 ->where('c.password_hash', $account->password_hash)->where('c.disabled', false)->exists();
@@ -53,15 +52,36 @@ final class CustomerSessions
                 throw AuthProblem::credentials();
             }
 
-            $this->revoke($presented);
-            $this->db->insert(
-                "INSERT INTO mallverse.customer_sessions (id, customer_id, token_digest, expires_at)
-                 VALUES (?, ?, decode(?, 'hex'), now() + make_interval(secs => ?))",
-                [(string) Str::uuid(), $account->id, $digest, $seconds],
-            );
+            return $this->start($account->id, $presented, $seconds);
         });
 
         return [['id' => $account->id, 'email' => $credentials->email], $token];
+    }
+
+    public function start(string $id, #[SensitiveParameter] ?string $presented, int $seconds): string
+    {
+        if ($this->db->transactionLevel() === 0) {
+            throw new LogicException('Session rotation requires a transaction.');
+        }
+        $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        $this->revoke($presented);
+        $this->db->insert(
+            "INSERT INTO mallverse.customer_sessions (id, customer_id, token_digest, expires_at)
+             VALUES (?, ?, decode(?, 'hex'), now() + make_interval(secs => ?))",
+            [(string) Str::uuid(), $id, hash('sha256', $token), $seconds],
+        );
+
+        return $token;
+    }
+
+    public static function identity(string $id, ?string $email, #[SensitiveParameter] ?string $phone): array
+    {
+        $identity = ['id' => $id, 'email' => $email];
+        if ($phone !== null) {
+            $identity['masked_phone'] = '+91 ••••• ••'.substr($phone, -3);
+        }
+
+        return $identity;
     }
 
     private function digest(#[SensitiveParameter] ?string $token): ?string
@@ -89,9 +109,12 @@ final class CustomerSessions
                 ->join('mallverse.customer_sessions as s', 'c.id', 's.customer_id')
                 ->whereRaw("s.token_digest = decode(?, 'hex')", [$digest])
                 ->whereNull('s.revoked_at')->whereRaw('s.expires_at > clock_timestamp()')
-                ->where('c.disabled', false)->first(['c.id', 'c.email']);
+                ->where('c.disabled', false)
+                ->select('c.id', 'c.email')
+                // The historical test and reference schema can still restore password sessions.
+                ->selectRaw("to_jsonb(c)->>'phone_e164' AS phone_e164")->first();
             if ($account !== null) {
-                return ['id' => $account->id, 'email' => $account->email];
+                return self::identity($account->id, $account->email, $account->phone_e164);
             }
         }
 

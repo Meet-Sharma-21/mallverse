@@ -25,13 +25,19 @@ final class CustomerRequest
             if ($request->is('api/v1/auth/register', 'api/v1/auth/login')) {
                 $this->checkBody($request);
                 app(AuthLimiter::class)->address($request->ip());
+            } elseif ($request->is('api/v1/auth/otp/request', 'api/v1/auth/otp/verify')) {
+                $this->checkBody($request);
+                if ((int) $request->header('Content-Length') !== strlen($request->getContent())) {
+                    throw AuthProblem::invalid();
+                }
             }
         }
 
         // Ignore form and header method overrides. The public API uses the wire method.
         $allowed = match ($request->decodedPath()) {
             'api/v1/auth/me' => 'GET',
-            'api/v1/auth/register', 'api/v1/auth/login', 'api/v1/auth/logout' => 'POST',
+            'api/v1/auth/register', 'api/v1/auth/login', 'api/v1/auth/logout',
+            'api/v1/auth/otp/request', 'api/v1/auth/otp/verify' => 'POST',
             default => null,
         };
         if ($allowed !== null && $method !== $allowed) {

@@ -22,6 +22,8 @@ Route::prefix('v1/malls')->controller(CatalogueController::class)->group(functio
 Route::prefix('v1/auth')->controller(CustomerController::class)->group(function (): void {
     Route::post('register', 'register');
     Route::post('login', 'login');
+    Route::post('otp/request', 'requestOtp');
+    Route::post('otp/verify', 'verifyOtp');
     Route::post('logout', 'logout');
     Route::get('me', 'me');
 });

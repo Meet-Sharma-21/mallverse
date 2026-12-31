@@ -36,7 +36,7 @@ final readonly class Credentials
         return preg_replace('/^[\s\x1c-\x1f]+|[\s\x1c-\x1f]+$/u', '', $value);
     }
 
-    private static function identity(string $address): string
+    public static function identity(#[SensitiveParameter] string $address): string
     {
         $address = self::strip($address);
         if (strlen($address) > 254 || substr_count($address, '@') !== 1) {

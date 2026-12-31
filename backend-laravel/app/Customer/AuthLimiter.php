@@ -294,10 +294,51 @@ final class AuthLimiter
             ],
         ];
         $json = json_encode($payload, JSON_THROW_ON_ERROR);
+        $this->writeJson($file, $existing, $json);
+    }
+
+    /** Update the separate OTP ledger under the same stable-inode and atomic-write protocol. */
+    public function updateOtpCounters(Closure $update): void
+    {
+        $lock = $this->lock('otp');
+        try {
+            $file = $this->directory.'/otp.json';
+            $existing = $this->entry($file);
+            $state = null;
+            if ($existing !== null) {
+                $handle = @fopen($file, 'rneb');
+                if ($handle === false) {
+                    throw AuthProblem::unavailable();
+                }
+                try {
+                    $this->verifyOpenFile($file, $handle, $existing);
+                    $raw = stream_get_contents($handle, self::MAX_FILE_BYTES);
+                    if ($raw === false || strlen($raw) >= self::MAX_FILE_BYTES) {
+                        throw AuthProblem::unavailable();
+                    }
+                    $state = json_decode($raw, true, 8, JSON_THROW_ON_ERROR);
+                    if (! is_array($state)) {
+                        throw AuthProblem::unavailable();
+                    }
+                } finally {
+                    fclose($handle);
+                }
+            }
+            $updated = $update($state);
+            if ($updated !== null) {
+                $this->writeJson($file, $existing, json_encode($updated, JSON_THROW_ON_ERROR));
+            }
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    private function writeJson(string $file, ?array $existing, string $json): void
+    {
         if (strlen($json) >= self::MAX_FILE_BYTES) {
             throw new RuntimeException('Authentication limiter unavailable.');
         }
-        $temp = $this->directory.'/buckets.'.bin2hex(random_bytes(8)).'.tmp';
+        $temp = substr($file, 0, -5).'.'.bin2hex(random_bytes(8)).'.tmp';
         $handle = $this->createPrivateFile($temp);
         if ($handle === false) {
             throw new RuntimeException('Authentication limiter unavailable.');

@@ -6,7 +6,7 @@ use Illuminate\Database\PostgresConnection;
 use PgSql\Connection;
 use PgSql\Result;
 
-if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation'], true)) {
+if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation', '--otp-api'], true)) {
     exit(2);
 }
 
@@ -115,7 +115,8 @@ function verifyDisposable(string $mode): void
         adminQuery($admin, "REVOKE ALL ON DATABASE $name FROM PUBLIC");
         adminQuery($admin, "ALTER DATABASE $name ALLOW_CONNECTIONS true");
         foreach ([$owner, $app] as $role) {
-            adminQuery($admin, "CREATE ROLE $role NOLOGIN NOINHERIT CONNECTION LIMIT 1");
+            $limit = $mode === '--otp-api' && $role === $app ? 2 : 1;
+            adminQuery($admin, "CREATE ROLE $role NOLOGIN NOINHERIT CONNECTION LIMIT $limit");
             $roles[$role] = adminValue($admin, "SELECT oid FROM pg_roles WHERE rolname='$role'");
             ensureBaseline(adminValue($admin, "SELECT NOT EXISTS (SELECT FROM pg_database
                 WHERE datname <> '$name'
@@ -141,6 +142,11 @@ function verifyDisposable(string $mode): void
                 $connections[$role] = new PostgresConnection(
                     new PDO("pgsql:host=127.0.0.1;port=55433;dbname=$name", $role, $password), $name, '', ['name' => 'baseline']
                 );
+                if ($mode === '--otp-api' && $role === $app) {
+                    $connections['contender'] = new PostgresConnection(
+                        new PDO("pgsql:host=127.0.0.1;port=55433;dbname=$name", $role, $password), $name, '', ['name' => 'contender']
+                    );
+                }
             } finally {
                 unset($password);
                 adminQuery($admin, "ALTER ROLE $role NOLOGIN PASSWORD NULL");
@@ -153,6 +159,16 @@ function verifyDisposable(string $mode): void
                 current_user::regrole::oid = ? FROM pg_database WHERE datname=current_database()', [$databaseOid, $oid]));
         }
         echo "PASS separate verified connections, no other application database access, logins disabled\n";
+        if ($mode === '--otp-api') {
+            $pid = (int) $connections['contender']->scalar('SELECT pg_backend_pid()');
+            $appOid = $roles[$app];
+            ensureBaseline(adminValue($admin, "SELECT count(*) FROM pg_stat_activity
+                WHERE pid=$pid AND datid=$databaseOid AND usesysid=$appOid AND client_addr='127.0.0.1'") === '1');
+            $verify = require __DIR__.'/../tests/Baseline/verify_otp_api.php';
+            $verify($connections[$owner], $connections[$app], $connections['contender'], $name, $root);
+
+            return;
+        }
         $verify = $mode === '--otp-foundation'
             ? require __DIR__.'/../tests/Baseline/verify_otp_foundation.php'
             : require __DIR__.'/../tests/Baseline/verify.php';

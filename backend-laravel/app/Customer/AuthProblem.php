@@ -35,6 +35,16 @@ final class AuthProblem extends RuntimeException implements ShouldntReport
         return new self(429, 'rate_limited', headers: ['Retry-After' => (string) $seconds]);
     }
 
+    public static function otp(): self
+    {
+        return new self(401, 'invalid_otp', 'The verification code could not be accepted.');
+    }
+
+    public static function unavailable(): self
+    {
+        return new self(503, 'service_not_ready', 'Authentication service is not ready.');
+    }
+
     public function render(Request $request): JsonResponse
     {
         return ApiProblem::response($request, $this->getCode(), $this->problem, $this->getMessage(), $this->headers);
