@@ -1,6 +1,11 @@
+import { isValidMaskedPhone } from './otp.ts'
 import { requestApi } from '../api/transport.ts'
 
-type Identity = Readonly<{ id: string; email: string }>
+export type Identity = Readonly<{
+  id: string
+  email: string | null
+  maskedPhone?: string | null
+}>
 type Credentials = { email: string; password: string }
 type Action = 'login' | 'register' | 'logout'
 type Session = Readonly<{
@@ -13,6 +18,24 @@ type Session = Readonly<{
 
 type Result = { status: number; customer?: Identity; code?: string; retry?: string | null }
 const unavailable = 'We couldn’t check your session. Check your connection and try again.'
+
+function parseIdentity(payload: unknown): Identity | null {
+  if (!payload || typeof payload !== 'object') return null
+  const { id, email, masked_phone: maskedPhone } = payload as Record<string, unknown>
+  if (typeof id !== 'string' || !id) return null
+  const normalizedEmail = email === undefined ? null : email
+  if (normalizedEmail !== null && (typeof normalizedEmail !== 'string' || !normalizedEmail.includes('@'))) {
+    return null
+  }
+  if (maskedPhone !== undefined && maskedPhone !== null && !isValidMaskedPhone(maskedPhone)) {
+    return null
+  }
+  const normalizedPhone = typeof maskedPhone === 'string' ? maskedPhone.trim() : null
+  if (normalizedEmail === null && normalizedPhone === null) return null
+  return normalizedPhone !== null
+    ? { id, email: normalizedEmail, maskedPhone: normalizedPhone }
+    : { id, email: normalizedEmail }
+}
 
 // Auth never enters the catalogue cache. The browser alone manages the cookie.
 async function request(fetcher: typeof fetch, route: Action | 'me', credentials?: Credentials): Promise<Result> {
@@ -37,9 +60,9 @@ async function request(fetcher: typeof fetch, route: Action | 'me', credentials?
     if (status === 429) return { status, retry: response.headers.get('Retry-After') }
     if (status === 422) return { status, code: (await response.json()).code }
     if (status !== 200) return { status }
-    const { id, email } = await response.json()
-    if (typeof id !== 'string' || !id || typeof email !== 'string' || !email.includes('@')) return { status: 0 }
-    return { status, customer: { id, email } }
+    const customer = parseIdentity(await response.json())
+    if (!customer) return { status: 0 }
+    return { status, customer }
   } catch {
     return { status: 0 }
   } finally {
