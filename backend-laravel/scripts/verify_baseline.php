@@ -6,7 +6,7 @@ use Illuminate\Database\PostgresConnection;
 use PgSql\Connection;
 use PgSql\Result;
 
-if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable'], true)) {
+if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation'], true)) {
     exit(2);
 }
 
@@ -35,7 +35,7 @@ function adminValue(Connection $admin, string $sql): string
     return pg_fetch_result($result, 0, 0);
 }
 
-function verifyDisposable(bool $preflightOnly): void
+function verifyDisposable(string $mode): void
 {
     $name = (string) getenv('MV_DATABASE');
     PostgresBaseline::checkTarget($name);
@@ -96,7 +96,7 @@ function verifyDisposable(bool $preflightOnly): void
         fwrite(STDERR, "BLOCKED no confirmed loopback SCRAM rule for both disposable identities. Nothing provisioned.\n");
         exit(1);
     }
-    if ($preflightOnly) {
+    if ($mode === '--preflight') {
         echo "PASS read-only prerequisites. No connections as disposable roles attempted.\n";
 
         return;
@@ -153,7 +153,9 @@ function verifyDisposable(bool $preflightOnly): void
                 current_user::regrole::oid = ? FROM pg_database WHERE datname=current_database()', [$databaseOid, $oid]));
         }
         echo "PASS separate verified connections, no other application database access, logins disabled\n";
-        $verify = require __DIR__.'/../tests/Baseline/verify.php';
+        $verify = $mode === '--otp-foundation'
+            ? require __DIR__.'/../tests/Baseline/verify_otp_foundation.php'
+            : require __DIR__.'/../tests/Baseline/verify.php';
         $verify($connections[$owner], $connections[$app], $name);
     } finally {
         if ($setup instanceof Connection) {
@@ -178,7 +180,7 @@ function verifyDisposable(bool $preflightOnly): void
 }
 
 try {
-    verifyDisposable($argv[1] === '--preflight');
+    verifyDisposable($argv[1]);
 } catch (Throwable $e) {
     // Never emit driver messages, credentials, SQL bindings or exception traces.
     fwrite(STDERR, 'BLOCKED '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()."\n");
