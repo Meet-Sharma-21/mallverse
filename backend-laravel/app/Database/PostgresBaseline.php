@@ -21,6 +21,27 @@ final class PostgresBaseline
 
     private const CATALOGUE = 'c6f902231d37ab276a0b7a5638e6d0d7ed54986fcf2c8c2c3ff441e34c89364d';
 
+    private const DEVELOPMENT = [
+        'database' => 'mallverse_laravel_dev',
+        'oid' => '16859',
+        'cluster' => '7720525215699676141',
+        'port' => '55432',
+    ];
+
+    private const RECOVERY_ARCHIVE = '/Users/meetsharma/mallverse-recovery/otp-pre-migration/mallverse_laravel_dev.dump';
+
+    private const RECOVERY_SHA256 = 'd3e774086434d9374b59644f89a4223ea5071913fc85f7bf2b1692de312a85a7';
+
+    // Aggregate digest derived from a verified restore of the pinned archive.
+    private const RECOVERY_STATE = 'a4d43f64237ec8909e4d7f29fbd307b147f18fb91b3f3b22c3a4d925341c7c5b';
+
+    private const DEVELOPMENT_CONFIRMATION = 'ADOPT mallverse_laravel_dev 16859 7720525215699676141 0002_customer_auth';
+
+    private const APPLICATION_TABLES = [
+        'alembic_version', 'categories', 'customer_sessions', 'customers', 'floors', 'inventory',
+        'malls', 'product_media', 'product_variants', 'products', 'store_listings', 'stores',
+    ];
+
     public function __construct(private readonly PostgresConnection $db, private readonly string $target)
     {
         self::checkTarget($target);
@@ -79,19 +100,198 @@ final class PostgresBaseline
             $this->guard();
             $this->verifySchema();
             $this->verifyData();
+            self::recordAdoption($this->db, $this->target.'_app');
+        });
+    }
 
-            // Bind the Laravel repository to this connection only. No framework default paths.
-            $resolver = new ConnectionResolver(['baseline' => $this->db]);
-            $resolver->setDefaultConnection('baseline');
-            $ledger = new DatabaseMigrationRepository($resolver, self::LEDGER);
-            $ledger->createRepository();
-            $this->db->statement('ALTER TABLE mallverse_history.migrations ADD UNIQUE (migration)');
-            $ledger->log(self::ADOPTION, 1);
-            if ($ledger->getMigrationBatches() !== [self::ADOPTION => 1]
-                || $this->db->scalar("SELECT has_schema_privilege(?, 'mallverse_history', 'USAGE,CREATE')", [$this->target.'_app'])) {
-                throw new RuntimeException('Unsafe migration ledger.');
+    public static function rehearsePopulatedAdoption(
+        PostgresConnection $db,
+        string $database,
+        string $oid,
+        string $cluster,
+        string $socket,
+        int $port,
+    ): void {
+        if (! preg_match('/\Amallverse_otp_rehearsal_[a-f0-9]{12}\z/', $database)
+            || ! preg_match('/\A[1-9][0-9]{0,9}\z/', $oid)
+            || ! preg_match('/\A[0-9]{18,20}\z/', $cluster) || $cluster === '7720525215699676141'
+            || ! preg_match('~\A/private/tmp/mv-otp-rehearsal\.[a-z0-9_]{8}/socket\z~', $socket)
+            || realpath($socket) !== $socket
+            || $port !== 55434
+            || $db->getConfig('host') !== $socket || (int) $db->getConfig('port') !== $port
+            || $db->getDatabaseName() !== $database || $db->transactionLevel() !== 0) {
+            throw new RuntimeException('Unsafe populated rehearsal target.');
+        }
+
+        $owner = 'mallverse_laravel_migrator';
+        $runtime = 'mallverse_laravel_app';
+        $db->transaction(function () use ($db, $database, $oid, $cluster, $port, $owner, $runtime): void {
+            $db->statement('SET LOCAL search_path = pg_catalog');
+            $db->statement("SET LOCAL lock_timeout = '3s'");
+            $identity = $db->selectOne(<<<'SQL'
+                SELECT current_database() AS name, d.oid::text AS oid, session_user AS login, current_user AS role,
+                       current_setting('port') AS port,
+                       current_setting('server_version_num') AS version,
+                       inet_server_addr() IS NULL AS unix_socket,
+                       d.datcollate, d.datctype, pg_encoding_to_char(d.encoding) AS encoding
+                FROM pg_database d WHERE d.datname=current_database()
+                SQL);
+            if ($identity === null || (array) $identity !== [
+                'name' => $database, 'oid' => $oid, 'login' => $owner, 'role' => $owner,
+                'port' => (string) $port, 'version' => '170012',
+                'unix_socket' => true, 'datcollate' => 'C', 'datctype' => 'C', 'encoding' => 'UTF8',
+            ] || $db->scalar('SELECT system_identifier::text FROM pg_control_system()') !== $cluster) {
+                throw new RuntimeException('Unexpected populated rehearsal identity.');
+            }
+
+            $db->selectOne('SELECT pg_advisory_xact_lock(13801)');
+            $safeHistory = $db->scalar(<<<'SQL'
+                SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname='mallverse_history' AND nspowner=current_user::regrole)
+                    AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace='mallverse_history'::regnamespace)
+                    AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace='mallverse_history'::regnamespace)
+                    AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace='mallverse_history'::regnamespace)
+                    AND NOT has_schema_privilege(?, 'mallverse_history', 'USAGE,CREATE')
+                    AND NOT has_schema_privilege(?, 'mallverse', 'CREATE')
+                    AND NOT has_schema_privilege(?, 'public', 'CREATE')
+                    AND NOT has_database_privilege(?, current_database(), 'CREATE,TEMP')
+                SQL, [$runtime, $runtime, $runtime, $runtime]);
+            if (! $safeHistory) {
+                throw new RuntimeException('Unsafe history schema or existing ledger.');
+            }
+
+            self::verifyBaselineSchema($db, $owner, $runtime);
+            self::recordAdoption($db, $runtime);
+        });
+    }
+
+    public static function verifyDevelopmentAuthorization(string $confirmation): void
+    {
+        if (PHP_SAPI !== 'cli' || ! stream_isatty(STDIN) || $confirmation !== self::DEVELOPMENT_CONFIRMATION) {
+            throw new RuntimeException('Explicit interactive development adoption authorization required.');
+        }
+
+        $archive = self::RECOVERY_ARCHIVE;
+        foreach ([dirname($archive, 2), dirname($archive), $archive] as $path) {
+            $stat = @lstat($path);
+            $mode = $path === $archive ? 0100600 : 040700;
+            if ($stat === false || realpath($path) !== $path
+                || ($stat['mode'] & 0177777) !== $mode || $stat['uid'] !== posix_geteuid()) {
+                throw new RuntimeException('Recovery archive permissions or path changed.');
+            }
+        }
+        if (hash_file('sha256', $archive) !== self::RECOVERY_SHA256) {
+            throw new RuntimeException('Recovery archive checksum mismatch.');
+        }
+    }
+
+    public static function adoptAuthorizedDevelopment(PostgresConnection $db, string $confirmation): void
+    {
+        self::verifyDevelopmentAuthorization($confirmation);
+        if ($db->getConfig('host') !== '/Users/meetsharma/mallverse/backend/.pgsocket') {
+            throw new RuntimeException('Unexpected development socket.');
+        }
+        self::adoptExistingBaseline($db, self::DEVELOPMENT, self::RECOVERY_STATE);
+    }
+
+    private static function adoptExistingBaseline(PostgresConnection $db, array $target, string $expectedState): void
+    {
+        if ($db->transactionLevel() !== 0 || $db->getPdo()->inTransaction()) {
+            throw new RuntimeException('Adoption needs its own transaction.');
+        }
+        $migrator = 'mallverse_laravel_migrator';
+        $runtime = 'mallverse_laravel_app';
+
+        $db->transaction(function () use ($db, $target, $expectedState, $migrator, $runtime): void {
+            $db->statement('SET LOCAL search_path = pg_catalog');
+            $db->statement("SET LOCAL lock_timeout = '3s'");
+            $db->statement("SET LOCAL statement_timeout = '15s'");
+            $identity = $db->selectOne(<<<'SQL'
+                SELECT current_database() AS database, d.oid::text AS oid, current_setting('port') AS port,
+                       current_setting('server_version_num')::int / 10000 = 17 AS pg17,
+                       inet_server_addr() IS NULL AS unix_socket,
+                       d.datcollate='C' AND d.datctype='C' AND pg_encoding_to_char(d.encoding)='UTF8' AS encoding,
+                       session_user = current_user AND d.datdba = current_user::regrole AND r.rolsuper AS authorized_owner
+                FROM pg_database d JOIN pg_roles r ON r.rolname=current_user WHERE d.datname=current_database()
+                SQL);
+            if ($identity === null || $identity->database !== $target['database'] || $identity->oid !== $target['oid']
+                || $identity->port !== $target['port'] || ! $identity->pg17 || ! $identity->unix_socket
+                || ! $identity->encoding || ! $identity->authorized_owner
+                || $db->scalar('SELECT system_identifier::text FROM pg_control_system()') !== $target['cluster']) {
+                throw new RuntimeException('Unexpected adoption target or database owner.');
+            }
+
+            $db->selectOne('SELECT pg_advisory_xact_lock(13801)');
+            if ($db->scalar("SELECT to_regnamespace('mallverse_history') IS NOT NULL OR to_regclass('public.migrations') IS NOT NULL")) {
+                throw new RuntimeException('Unexpected history schema or existing ledger.');
+            }
+            if (! $db->scalar(<<<'SQL'
+                SELECT (SELECT count(*) = 2 FROM pg_roles r WHERE rolname IN (?, ?) AND rolcanlogin
+                    AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+                    AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+                    AND has_database_privilege(r.oid,current_database(),'CONNECT')
+                    AND NOT has_database_privilege(r.oid,current_database(),'CREATE,TEMP')
+                    AND NOT has_schema_privilege(r.oid,'public','CREATE'))
+                    AND (SELECT nspowner=?::regrole FROM pg_namespace WHERE nspname='mallverse')
+                    AND has_schema_privilege(?, 'mallverse', 'USAGE')
+                    AND NOT has_schema_privilege(?, 'mallverse', 'CREATE')
+                SQL, [$migrator, $runtime, $migrator, $runtime, $runtime])) {
+                throw new RuntimeException('Unexpected migrator, runtime privileges or schema ownership.');
+            }
+
+            $relations = implode(', ', array_map(static fn (string $name): string => 'mallverse.'.$name, self::APPLICATION_TABLES));
+            $db->statement('LOCK TABLE '.$relations.' IN SHARE MODE');
+            self::verifyBaselineSchema($db, $migrator, $runtime);
+            if (! hash_equals($expectedState, self::applicationState($db))) {
+                throw new RuntimeException('Recovery point does not match current application data.');
+            }
+
+            // The peer-authenticated database owner creates the namespace. The migrator owns the ledger.
+            $db->statement('CREATE SCHEMA mallverse_history AUTHORIZATION mallverse_laravel_migrator');
+            $db->statement('SET LOCAL SESSION AUTHORIZATION mallverse_laravel_migrator');
+            if (! $db->scalar('SELECT current_user = ? AND session_user = ?', [$migrator, $migrator])) {
+                throw new RuntimeException('Could not bind the ledger writer to the migrator.');
+            }
+            self::recordAdoption($db, $runtime);
+            self::verifyBaselineSchema($db, $migrator, $runtime);
+            if (! hash_equals($expectedState, self::applicationState($db))) {
+                throw new RuntimeException('Application data changed during adoption.');
             }
         });
+    }
+
+    private static function applicationState(PostgresConnection $db): string
+    {
+        $db->statement("SET LOCAL TIME ZONE 'UTC'");
+        $db->statement("SET LOCAL DateStyle = 'ISO, YMD'");
+        $db->statement("SET LOCAL bytea_output = 'hex'");
+        $entries = [];
+        foreach (self::APPLICATION_TABLES as $table) {
+            $row = $db->selectOne(<<<SQL
+                SELECT count(*) AS rows,
+                    encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10)
+                    ORDER BY row_to_json(t)::text COLLATE "C"), ''),'UTF8')),'hex') AS digest
+                FROM mallverse.{$table} t
+                SQL);
+            $entries[] = "$table:{$row->rows}:{$row->digest}";
+        }
+
+        return hash('sha256', implode("\n", $entries));
+    }
+
+    private static function recordAdoption(PostgresConnection $db, string $runtime): void
+    {
+        // Bind the Laravel repository to this connection only. No framework default paths.
+        $resolver = new ConnectionResolver(['baseline' => $db]);
+        $resolver->setDefaultConnection('baseline');
+        $ledger = new DatabaseMigrationRepository($resolver, self::LEDGER);
+        $ledger->createRepository();
+        $db->statement('ALTER TABLE mallverse_history.migrations ADD UNIQUE (migration)');
+        $ledger->log(self::ADOPTION, 1);
+        if ($ledger->getMigrationBatches() !== [self::ADOPTION => 1]
+            || $db->scalar("SELECT has_schema_privilege(?, 'mallverse_history', 'USAGE,CREATE')", [$runtime])
+            || $db->scalar("SELECT has_table_privilege(?, 'mallverse_history.migrations', 'INSERT,UPDATE,DELETE,TRUNCATE')", [$runtime])) {
+            throw new RuntimeException('Unsafe migration ledger.');
+        }
     }
 
     private function guard(): void
@@ -141,13 +341,18 @@ final class PostgresBaseline
 
     private function verifySchema(): void
     {
-        $signature = $this->db->scalar(file_get_contents(self::FILES.'signature.sql.template'), [
-            $this->target.'_migrator', $this->target.'_app',
+        self::verifyBaselineSchema($this->db, $this->target.'_migrator', $this->target.'_app');
+    }
+
+    private static function verifyBaselineSchema(PostgresConnection $db, string $owner, string $runtime): void
+    {
+        $signature = $db->scalar(file_get_contents(self::FILES.'signature.sql.template'), [
+            $owner, $runtime,
         ]);
         if ($signature !== self::SIGNATURE) {
             throw new RuntimeException('Incompatible schema or grants.');
         }
-        if ($this->db->table('mallverse.alembic_version')->pluck('version_num')->all() !== [self::REVISION]) {
+        if ($db->table('mallverse.alembic_version')->pluck('version_num')->all() !== [self::REVISION]) {
             throw new RuntimeException('Unexpected Alembic revision.');
         }
     }

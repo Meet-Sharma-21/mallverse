@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Database\PostgresBaseline;
+use Illuminate\Database\PostgresConnection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -22,6 +23,22 @@ final class PostgresBaselineTest extends TestCase
     {
         $this->expectException(RuntimeException::class);
         PostgresBaseline::checkTarget($target);
+    }
+
+    public function test_populated_rehearsal_rejects_protected_database_before_connecting(): void
+    {
+        $protected = 'mallverse_laravel_dev';
+        $this->expectExceptionMessage('Unsafe populated rehearsal target.');
+        PostgresBaseline::rehearsePopulatedAdoption(
+            new PostgresConnection(null, $protected),
+            $protected, '16859', '7720525215699676141', '/private/tmp/mv-otp-rehearsal.abcdefgh/socket', 55432,
+        );
+    }
+
+    public function test_development_adoption_rejects_missing_authorization_without_connecting(): void
+    {
+        $this->expectExceptionMessage('Explicit interactive development adoption authorization required.');
+        PostgresBaseline::adoptAuthorizedDevelopment(new PostgresConnection(null, 'mallverse_laravel_dev'), '');
     }
 
     public static function clusterMismatches(): iterable
