@@ -1,0 +1,109 @@
+.acct-preview-shell {
+  position: relative;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  overflow-x: hidden;
+  background: #0c0d0f;
+}
+
+.acct-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
+.acct-preview-backdrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(10px) brightness(0.36) saturate(0.78);
+  transform: scale(1.05);
+}
+
+.acct-preview-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, rgb(10 11 13 / 36%), rgb(6 7 9 / 78%) 78%);
+}
+
+.acct-preview-stage {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  width: 100%;
+  padding: 1.25rem 0.75rem;
+}
+
+.acct-preview-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem 1rem 0.78rem;
+  background: rgb(14 15 17 / 88%);
+  border-top: 1px solid rgb(230 198 150 / 22%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.acct-preview-badge {
+  font: 600 0.62rem/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #e6c696;
+  text-align: center;
+}
+
+.acct-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.acct-preview-sep {
+  color: rgb(230 198 150 / 28%);
+  padding-inline: 0.2rem;
+}
+
+.acct-preview-row button {
+  min-height: 28px;
+  padding: 0.22rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid rgb(243 215 173 / 22%);
+  background: rgb(255 255 255 / 4%);
+  color: #d6ccbd;
+  font: 500 0.72rem/1 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  cursor: pointer;
+}
+
+.acct-preview-row button:hover {
+  border-color: #e6c696;
+  color: #fbf6ec;
+}
+
+.acct-preview-row button[aria-pressed="true"] {
+  background: #e6c696;
+  border-color: #e6c696;
+  color: #231b12;
+  font-weight: 600;
+}
+
+.acct-preview-row button[data-kind="persona"][aria-pressed="true"] {
+  background: rgb(230 198 150 / 22%);
+  color: #f4dfbd;
+}
+
+@media (max-width: 58rem) {
+  .acct-preview-stage {
+    padding: 0.75rem 0.5rem;
+    align-items: start;
+  }
+}
