@@ -97,6 +97,12 @@ final class AuthLimiter
         $this->consume($operation, $email);
     }
 
+    public static function accountMutation(string $customer): void
+    {
+        // Reuse the 30-per-minute counter protocol in a separate ledger keyed by authenticated customer.
+        (new self(storage_path('app/private/account-'.app()->environment())))->consume('address', $customer);
+    }
+
     private function consume(string $scope, #[SensitiveParameter] string $value): void
     {
         $secret = config('app.key');

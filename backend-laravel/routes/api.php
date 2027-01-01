@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\CatalogueController;
+use App\Http\Controllers\CustomerAccountController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
@@ -26,4 +27,14 @@ Route::prefix('v1/auth')->controller(CustomerController::class)->group(function 
     Route::post('otp/verify', 'verifyOtp');
     Route::post('logout', 'logout');
     Route::get('me', 'me');
+});
+
+Route::prefix('v1/account')->controller(CustomerAccountController::class)->group(function (): void {
+    Route::get('profile', 'profile');
+    Route::patch('profile', 'updateProfile');
+    Route::get('addresses', 'addresses');
+    Route::post('addresses', 'createAddress');
+    Route::patch('addresses/{address}', 'updateAddress');
+    Route::delete('addresses/{address}', 'deleteAddress');
+    Route::patch('addresses/{address}/default', 'setDefaultAddress');
 });

@@ -23,7 +23,7 @@ final class ApiRequest
         $response = $next($request);
         // Starlette answers browser preflights outside its request-ID middleware.
         if (! $response->headers->has('Access-Control-Allow-Methods')) {
-            if ($request->is('api/v1/auth/*')) {
+            if ($request->is('api/v1/auth/*', 'api/v1/account/*')) {
                 $this->preventStorage($response);
             }
             $response->headers->set('X-Request-ID', $id);

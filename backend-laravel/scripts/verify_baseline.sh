@@ -6,7 +6,7 @@ export LC_ALL=C
 cd "$(dirname "$0")/.."
 bin=/opt/homebrew/opt/postgresql@17/bin
 php=/opt/homebrew/opt/php@8.4/bin/php
-[[ $# = 1 && ( $1 = --preflight || $1 = --disposable || $1 = --otp-foundation || $1 = --otp-api ) ]] || exit 2
+[[ $# = 1 && ( $1 = --preflight || $1 = --disposable || $1 = --otp-foundation || $1 = --otp-api || $1 = --customer-account ) ]] || exit 2
 [[ $("$bin/postgres" --version) = *" 17."* ]]
 control_id() {
     "$bin/pg_controldata" "$1" | awk '/^Database system identifier:/ {print $NF}'

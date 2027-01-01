@@ -13,6 +13,9 @@ final class CustomerRequest
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if ($request->is('api/v1/account/*')) {
+            return $this->account($request, $next);
+        }
         if (! $request->is('api/v1/auth/*')) {
             return $next($request);
         }
@@ -49,6 +52,44 @@ final class CustomerRequest
             $request->request->remove('_method');
             $request->setMethod('POST');
         }
+
+        return $next($request);
+    }
+
+    private function account(Request $request, Closure $next): Response
+    {
+        $path = $request->decodedPath();
+        $method = $request->getRealMethod();
+        $allowed = match (true) {
+            $path === 'api/v1/account/profile' => ['GET', 'PATCH'],
+            $path === 'api/v1/account/addresses' => ['GET', 'POST'],
+            (bool) preg_match('~\Aapi/v1/account/addresses/[^/]+/default\z~', $path) => ['PATCH'],
+            (bool) preg_match('~\Aapi/v1/account/addresses/[^/]+\z~', $path) => ['PATCH', 'DELETE'],
+            default => [],
+        };
+        if ($allowed !== [] && ! in_array($method, $allowed, true)) {
+            throw new MethodNotAllowedHttpException($allowed);
+        }
+        if (in_array($method, ['POST', 'PATCH', 'DELETE'], true)) {
+            if (! $request->headers->has('Origin') || $request->headers->all('X-MallVerse-CSRF') !== ['1']) {
+                throw new AuthProblem(403, 'csrf_failed');
+            }
+            if ($method === 'DELETE' || $allowed === ['PATCH']) {
+                if ($request->getContent() !== '' || $request->headers->has('Transfer-Encoding')
+                    || ! in_array($request->headers->get('Content-Length'), [null, '0'], true)) {
+                    throw AuthProblem::invalid();
+                }
+            } else {
+                $this->checkBody($request);
+                if ((int) $request->header('Content-Length') !== strlen($request->getContent())) {
+                    throw AuthProblem::invalid();
+                }
+            }
+        }
+        $request->headers->remove('X-HTTP-Method-Override');
+        $request->query->remove('_method');
+        $request->request->remove('_method');
+        $request->setMethod($method);
 
         return $next($request);
     }

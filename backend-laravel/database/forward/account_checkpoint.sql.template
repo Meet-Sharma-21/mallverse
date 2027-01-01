@@ -1,0 +1,76 @@
+-- Run in a repeatable-read snapshot or while holding the migration relation locks.
+-- Fingerprint original customer fields so batch 3 can also prove preservation.
+WITH expected_tables(name) AS (
+    VALUES
+        ('alembic_version'),
+        ('categories'),
+        ('customer_sessions'),
+        ('customers'),
+        ('floors'),
+        ('inventory'),
+        ('malls'),
+        ('otp_challenges'),
+        ('product_media'),
+        ('product_variants'),
+        ('products'),
+        ('store_listings'),
+        ('stores')
+), application_rows(name, data) AS (
+    SELECT 'alembic_version', to_jsonb(t) FROM mallverse.alembic_version AS t
+    UNION ALL
+    SELECT 'categories', to_jsonb(t) FROM mallverse.categories AS t
+    UNION ALL
+    SELECT 'customer_sessions', to_jsonb(t) FROM mallverse.customer_sessions AS t
+    UNION ALL
+    SELECT 'customers', to_jsonb(t) - 'first_name' - 'last_name' FROM mallverse.customers AS t
+    UNION ALL
+    SELECT 'floors', to_jsonb(t) FROM mallverse.floors AS t
+    UNION ALL
+    SELECT 'inventory', to_jsonb(t) FROM mallverse.inventory AS t
+    UNION ALL
+    SELECT 'malls', to_jsonb(t) FROM mallverse.malls AS t
+    UNION ALL
+    SELECT 'otp_challenges', to_jsonb(t) FROM mallverse.otp_challenges AS t
+    UNION ALL
+    SELECT 'product_media', to_jsonb(t) FROM mallverse.product_media AS t
+    UNION ALL
+    SELECT 'product_variants', to_jsonb(t) FROM mallverse.product_variants AS t
+    UNION ALL
+    SELECT 'products', to_jsonb(t) FROM mallverse.products AS t
+    UNION ALL
+    SELECT 'store_listings', to_jsonb(t) FROM mallverse.store_listings AS t
+    UNION ALL
+    SELECT 'stores', to_jsonb(t) FROM mallverse.stores AS t
+), row_inventory AS (
+    SELECT e.name, count(r.data) AS rows,
+        encode(sha256(convert_to(coalesce(string_agg(r.data::text, E'\n'
+            ORDER BY r.data::text COLLATE "C"), ''), 'UTF8')), 'hex') AS sha256
+    FROM expected_tables e LEFT JOIN application_rows r ON r.name = e.name
+    GROUP BY e.name
+)
+SELECT jsonb_build_object(
+    'rows', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.name COLLATE "C") FROM row_inventory r),
+    'application_tables', (SELECT jsonb_agg(relname ORDER BY relname COLLATE "C") FROM pg_class
+        WHERE relnamespace = 'mallverse'::regnamespace AND relkind = 'r'),
+    'indexes', (SELECT jsonb_agg(jsonb_build_array(schemaname, tablename, indexname, indexdef)
+                      ORDER BY schemaname COLLATE "C", indexname COLLATE "C")
+        FROM pg_indexes WHERE schemaname IN ('mallverse', 'mallverse_history')),
+    'constraints', (SELECT jsonb_agg(jsonb_build_array(n.nspname, c.relname, p.conname, p.convalidated, pg_get_constraintdef(p.oid))
+                         ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C", p.conname COLLATE "C")
+        FROM pg_constraint p JOIN pg_class c ON c.oid = p.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname IN ('mallverse', 'mallverse_history')),
+    'schema_acl', (SELECT jsonb_agg(jsonb_build_array(nspname, nspowner::regrole::text, nspacl::text)
+                        ORDER BY nspname COLLATE "C")
+        FROM pg_namespace WHERE nspname IN ('mallverse', 'mallverse_history')),
+    'relation_acl', (SELECT jsonb_agg(jsonb_build_array(n.nspname, c.relname, c.relowner::regrole::text, c.relacl::text)
+                           ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C")
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname IN ('mallverse', 'mallverse_history')),
+    'column_acl', (SELECT jsonb_agg(jsonb_build_array(n.nspname, c.relname, a.attname, a.attacl::text)
+                         ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C", a.attnum)
+        FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname IN ('mallverse', 'mallverse_history') AND a.attacl IS NOT NULL),
+    'ledger', (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM mallverse_history.migrations m),
+    'ledger_sequence', (SELECT jsonb_build_array(last_value, is_called) FROM mallverse_history.migrations_id_seq),
+    'alembic_revision', (SELECT jsonb_agg(version_num ORDER BY version_num COLLATE "C") FROM mallverse.alembic_version)
+) AS payload;

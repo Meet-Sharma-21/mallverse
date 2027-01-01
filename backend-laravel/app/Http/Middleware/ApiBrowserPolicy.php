@@ -22,7 +22,7 @@ final class ApiBrowserPolicy
             }
         }
 
-        if (! $request->is('api/v1/auth/*')) {
+        if (! $request->is('api/v1/auth/*', 'api/v1/account/*')) {
             return $next($request);
         }
 
@@ -52,6 +52,9 @@ final class ApiBrowserPolicy
     private function preflight(Request $request, ?string $origin): Response
     {
         $methods = config('cors.allowed_methods');
+        if ($request->is('api/v1/account/*')) {
+            $methods = [...$methods, 'PATCH', 'DELETE'];
+        }
         $headers = config('cors.allowed_headers');
         $failures = $origin === null ? ['origin'] : [];
         if (! in_array($request->header('Access-Control-Request-Method'), $methods, true)) {

@@ -78,21 +78,14 @@ final class CustomerController extends Controller
         return $this->sessions->current($this->presented($request));
     }
 
-    private function cookieName(): string
-    {
-        return config('customer.secure') ? '__Host-mallverse_session' : 'mallverse_session';
-    }
-
     private function presented(Request $request): ?string
     {
-        $value = $request->cookies->all()[$this->cookieName()] ?? null;
-
-        return is_string($value) ? $value : null;
+        return CustomerSessions::presented($request->cookies->all());
     }
 
     private function cookie(#[SensitiveParameter] ?string $value, int $expires): Cookie
     {
-        return new Cookie($this->cookieName(), $value, $expires, path: '/', secure: config('customer.secure'),
+        return new Cookie(CustomerSessions::cookieName(), $value, $expires, path: '/', secure: config('customer.secure'),
             httpOnly: true, sameSite: Cookie::SAMESITE_LAX);
     }
 }

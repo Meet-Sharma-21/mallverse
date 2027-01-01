@@ -3,6 +3,7 @@
 namespace App\Customer;
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Str;
 use LogicException;
 use SensitiveParameter;
@@ -103,21 +104,40 @@ final class CustomerSessions
 
     public function current(#[SensitiveParameter] ?string $token): array
     {
-        $digest = $this->digest($token);
-        if ($digest !== null) {
-            $account = $this->db->table('mallverse.customers as c')
-                ->join('mallverse.customer_sessions as s', 'c.id', 's.customer_id')
-                ->whereRaw("s.token_digest = decode(?, 'hex')", [$digest])
-                ->whereNull('s.revoked_at')->whereRaw('s.expires_at > clock_timestamp()')
-                ->where('c.disabled', false)
-                ->select('c.id', 'c.email')
-                // The historical test and reference schema can still restore password sessions.
-                ->selectRaw("to_jsonb(c)->>'phone_e164' AS phone_e164")->first();
-            if ($account !== null) {
-                return self::identity($account->id, $account->email, $account->phone_e164);
-            }
+        $account = $this->activeCustomer($token)
+            ->select('c.id', 'c.email')
+            // The historical test and reference schema can still restore password sessions.
+            ->selectRaw("to_jsonb(c)->>'phone_e164' AS phone_e164")->first();
+        if ($account === null) {
+            throw new AuthProblem(401, 'authentication_required');
         }
 
-        throw new AuthProblem(401, 'authentication_required');
+        return self::identity($account->id, $account->email, $account->phone_e164);
+    }
+
+    public static function cookieName(): string
+    {
+        return config('customer.secure') ? '__Host-mallverse_session' : 'mallverse_session';
+    }
+
+    public static function presented(#[SensitiveParameter] array $cookies): ?string
+    {
+        $value = $cookies[self::cookieName()] ?? null;
+
+        return is_string($value) ? $value : null;
+    }
+
+    public function activeCustomer(#[SensitiveParameter] ?string $token): Builder
+    {
+        $digest = $this->digest($token);
+        if ($digest === null) {
+            throw new AuthProblem(401, 'authentication_required');
+        }
+
+        return $this->db->table('mallverse.customers as c')
+            ->join('mallverse.customer_sessions as s', 'c.id', 's.customer_id')
+            ->whereRaw("s.token_digest = decode(?, 'hex')", [$digest])
+            ->whereNull('s.revoked_at')->whereRaw('s.expires_at > clock_timestamp()')
+            ->where('c.disabled', false);
     }
 }
