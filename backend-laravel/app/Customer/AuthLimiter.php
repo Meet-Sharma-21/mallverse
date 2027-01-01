@@ -31,6 +31,8 @@ final class AuthLimiter
         'login' => 5,
     ];
 
+    private readonly array $thresholds;
+
     private const MAX_FILE_BYTES = 524_288;
 
     private const LOCK_TIMEOUT_NS = 250_000_000;
@@ -52,9 +54,10 @@ final class AuthLimiter
 
     private readonly string $directory;
 
-    public function __construct(?string $directory = null)
+    public function __construct(?string $directory = null, ?array $thresholds = null)
     {
         $this->directory = $directory ?? storage_path('app/private/auth-'.app()->environment());
+        $this->thresholds = $thresholds ?? self::THRESHOLDS;
     }
 
     public static function canonicalAddress(#[SensitiveParameter] ?string $ip): string
@@ -103,6 +106,24 @@ final class AuthLimiter
         (new self(storage_path('app/private/account-'.app()->environment())))->consume('address', $customer);
     }
 
+    public static function shoppingMutation(string $customer): void
+    {
+        // Dedicated 60/min customer bucket so shopping browsing never exhausts profile/address quota.
+        (new self(
+            storage_path('app/private/shopping-'.app()->environment()),
+            ['address' => 60, 'register' => 5, 'login' => 5],
+        ))->consume('address', $customer);
+    }
+
+    public static function shoppingMerge(string $customer): void
+    {
+        // Dedicated 10/min customer bucket for batch guest-to-account merge requests.
+        (new self(
+            storage_path('app/private/shopping-merge-'.app()->environment()),
+            ['address' => 10, 'register' => 5, 'login' => 5],
+        ))->consume('address', $customer);
+    }
+
     private function consume(string $scope, #[SensitiveParameter] string $value): void
     {
         $secret = config('app.key');
@@ -110,7 +131,7 @@ final class AuthLimiter
             throw new RuntimeException('Authentication limiter unavailable.');
         }
         $key = hash_hmac('sha256', $scope.':'.$value, $secret);
-        $maximum = self::THRESHOLDS[$scope];
+        $maximum = $this->thresholds[$scope];
         $capacity = self::CAPACITIES[$scope];
 
         // Lock a separate stable inode so atomic file replacement never releases the lock early.
@@ -234,7 +255,7 @@ final class AuthLimiter
                     || ! is_array($entry) || ! array_is_list($entry) || count($entry) !== 2
                     || ! is_int($entry[0]) || ! is_int($entry[1])
                     || $entry[0] < 0 || $entry[0] > $lastClock + self::WINDOW_MS + self::CLOCK_TOLERANCE_MS
-                    || $entry[1] < 1 || $entry[1] > self::THRESHOLDS[$scope]) {
+                    || $entry[1] < 1 || $entry[1] > $this->thresholds[$scope]) {
                     throw new RuntimeException('Invalid authentication counters.');
                 }
                 if ($backwardJump) {

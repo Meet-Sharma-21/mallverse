@@ -1,0 +1,31 @@
+-- Repeatable-read snapshot inventory for pre-/post-batch-4 comparison.
+-- Run with search_path=pg_catalog, TimeZone=UTC, DateStyle='ISO,YMD', bytea_output='hex'.
+WITH app_tables(name) AS (
+    VALUES
+        ('alembic_version'), ('categories'), ('customer_addresses'), ('customer_sessions'),
+        ('customers'), ('floors'), ('inventory'), ('malls'), ('otp_challenges'),
+        ('product_media'), ('product_variants'), ('products'), ('store_listings'), ('stores')
+), row_digests AS (
+    SELECT 'alembic_version' AS name, count(*) AS row_count,
+        encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') AS digest
+    FROM mallverse.alembic_version t
+    UNION ALL SELECT 'categories', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.categories t
+    UNION ALL SELECT 'customer_addresses', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.customer_addresses t
+    UNION ALL SELECT 'customer_sessions', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.customer_sessions t
+    UNION ALL SELECT 'customers', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.customers t
+    UNION ALL SELECT 'floors', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.floors t
+    UNION ALL SELECT 'inventory', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.inventory t
+    UNION ALL SELECT 'malls', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.malls t
+    UNION ALL SELECT 'otp_challenges', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.otp_challenges t
+    UNION ALL SELECT 'product_media', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.product_media t
+    UNION ALL SELECT 'product_variants', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.product_variants t
+    UNION ALL SELECT 'products', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.products t
+    UNION ALL SELECT 'store_listings', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.store_listings t
+    UNION ALL SELECT 'stores', count(*), encode(sha256(convert_to(coalesce(string_agg(row_to_json(t)::text, chr(10) ORDER BY row_to_json(t)::text COLLATE "C"), ''), 'UTF8')), 'hex') FROM mallverse.stores t
+)
+SELECT jsonb_build_object(
+    'application_tables', (SELECT jsonb_agg(name ORDER BY name COLLATE "C") FROM app_tables),
+    'rows', (SELECT jsonb_object_agg(name, jsonb_build_object('count', row_count, 'digest', digest)) FROM row_digests),
+    'alembic_revision', (SELECT jsonb_agg(version_num ORDER BY version_num COLLATE "C") FROM mallverse.alembic_version),
+    'ledger', (SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'migration', migration, 'batch', batch) ORDER BY id), '[]'::jsonb) FROM mallverse_history.migrations)
+)::text;

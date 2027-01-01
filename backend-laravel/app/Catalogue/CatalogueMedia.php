@@ -26,6 +26,12 @@ final class CatalogueMedia
             ->orderBy('sort_order')->orderBy('id')
             ->get(['product_id', 'variant_id', 'kind', 'asset_key', 'licence_ref', 'alt_text', 'sort_order']);
 
+        return self::groupAssets($rows);
+    }
+
+    /** Group ordered, published media rows after checking licences and public asset paths. */
+    public static function groupAssets(iterable $rows): array
+    {
         $media = [];
         foreach ($rows as $row) {
             if (trim($row->licence_ref) === '' || ! self::safeKey($row->asset_key)) {

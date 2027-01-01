@@ -6,7 +6,7 @@ use Illuminate\Database\PostgresConnection;
 use PgSql\Connection;
 use PgSql\Result;
 
-if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation', '--otp-api', '--customer-account'], true)) {
+if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation', '--otp-api', '--customer-account', '--customer-shopping'], true)) {
     exit(2);
 }
 
@@ -114,7 +114,7 @@ function verifyDisposable(string $mode): void
         $databaseOid = adminValue($admin, "SELECT oid FROM pg_database WHERE datname='$name' AND datdba=current_user::regrole");
         adminQuery($admin, "REVOKE ALL ON DATABASE $name FROM PUBLIC");
         adminQuery($admin, "ALTER DATABASE $name ALLOW_CONNECTIONS true");
-        $withContender = in_array($mode, ['--otp-api', '--customer-account'], true);
+        $withContender = in_array($mode, ['--otp-api', '--customer-account', '--customer-shopping'], true);
         foreach ([$owner, $app] as $role) {
             $limit = $withContender && $role === $app ? 2 : 1;
             adminQuery($admin, "CREATE ROLE $role NOLOGIN NOINHERIT CONNECTION LIMIT $limit");
@@ -165,9 +165,11 @@ function verifyDisposable(string $mode): void
             $appOid = $roles[$app];
             ensureBaseline(adminValue($admin, "SELECT count(*) FROM pg_stat_activity
                 WHERE pid=$pid AND datid=$databaseOid AND usesysid=$appOid AND client_addr='127.0.0.1'") === '1');
-            $verify = $mode === '--customer-account'
-                ? require __DIR__.'/../tests/Baseline/verify_customer_account.php'
-                : require __DIR__.'/../tests/Baseline/verify_otp_api.php';
+            $verify = match ($mode) {
+                '--customer-shopping' => require __DIR__.'/../tests/Baseline/verify_customer_shopping.php',
+                '--customer-account' => require __DIR__.'/../tests/Baseline/verify_customer_account.php',
+                default => require __DIR__.'/../tests/Baseline/verify_otp_api.php',
+            };
             $verify($connections[$owner], $connections[$app], $connections['contender'], $name, $root);
 
             return;

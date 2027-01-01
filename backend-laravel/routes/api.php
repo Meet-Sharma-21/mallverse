@@ -3,6 +3,7 @@
 use App\Http\Controllers\CatalogueController;
 use App\Http\Controllers\CustomerAccountController;
 use App\Http\Controllers\CustomerController;
+use App\Http\Controllers\CustomerShoppingController;
 use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
 
@@ -37,4 +38,15 @@ Route::prefix('v1/account')->controller(CustomerAccountController::class)->group
     Route::patch('addresses/{address}', 'updateAddress');
     Route::delete('addresses/{address}', 'deleteAddress');
     Route::patch('addresses/{address}/default', 'setDefaultAddress');
+});
+
+Route::prefix('v1/account/shopping')->controller(CustomerShoppingController::class)->group(function (): void {
+    Route::get('/', 'show');
+    Route::post('bag/items', 'addBagItem');
+    Route::patch('bag/items/{listing}', 'updateBagItem');
+    Route::delete('bag/items/{listing}', 'removeBagItem');
+    Route::post('wishlist/items', 'addWishlistItem');
+    Route::delete('wishlist/items/{listing}', 'removeWishlistItem');
+    Route::post('wishlist/items/{listing}/move-to-bag', 'moveWishlistToBag');
+    Route::post('merge', 'merge');
 });

@@ -65,6 +65,13 @@ final class CustomerRequest
             $path === 'api/v1/account/addresses' => ['GET', 'POST'],
             (bool) preg_match('~\Aapi/v1/account/addresses/[^/]+/default\z~', $path) => ['PATCH'],
             (bool) preg_match('~\Aapi/v1/account/addresses/[^/]+\z~', $path) => ['PATCH', 'DELETE'],
+            $path === 'api/v1/account/shopping' => ['GET'],
+            $path === 'api/v1/account/shopping/bag/items' => ['POST'],
+            (bool) preg_match('~\Aapi/v1/account/shopping/bag/items/[^/]+\z~', $path) => ['PATCH', 'DELETE'],
+            $path === 'api/v1/account/shopping/wishlist/items' => ['POST'],
+            (bool) preg_match('~\Aapi/v1/account/shopping/wishlist/items/[^/]+/move-to-bag\z~', $path) => ['POST'],
+            (bool) preg_match('~\Aapi/v1/account/shopping/wishlist/items/[^/]+\z~', $path) => ['DELETE'],
+            $path === 'api/v1/account/shopping/merge' => ['POST'],
             default => [],
         };
         if ($allowed !== [] && ! in_array($method, $allowed, true)) {
