@@ -1,4 +1,5 @@
 import { validateMobileIdentity } from '../otp.ts'
+import type { Identity } from '../session.ts'
 
 export type AccountSection = 'overview' | 'profile' | 'orders' | 'addresses' | 'security'
 export type VerificationState = 'verified' | 'unverified' | 'unknown'
@@ -97,9 +98,30 @@ export type ProfileDraft = Readonly<{
 export type ProfileErrors = Partial<Record<'firstName' | 'lastName', string>>
 
 export type GuestShoppingSummary = Readonly<{
-  bagCount: number
+  bagCount: number | bigint
   wishlistCount: number
 }>
+
+// Map an authenticated cookie-session identity without fabricating names,
+// emails, passwords, or verification states the backend has not confirmed.
+export function accountCustomerFromIdentity(identity: Identity): AccountCustomer {
+  return {
+    id: identity.id,
+    firstName: null,
+    lastName: null,
+    email: identity.email,
+    emailVerification: 'unknown',
+    maskedPhone: identity.maskedPhone ?? null,
+    phoneVerification: 'unknown',
+    hasPassword: undefined,
+  }
+}
+
+export function formatShoppingCount(count: number | bigint): string {
+  return typeof count === 'bigint'
+    ? (count > 99n ? '99+' : String(count))
+    : (count > 99 ? '99+' : String(count))
+}
 
 export const ACCOUNT_SECTIONS: readonly Readonly<{ id: AccountSection; label: string; shortLabel: string }>[] = [
   { id: 'overview', label: 'Overview', shortLabel: 'Overview' },

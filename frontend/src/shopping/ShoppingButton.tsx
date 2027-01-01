@@ -69,6 +69,7 @@ export function ShoppingButton({ onOpen, onShop }: { onOpen: (open: boolean) => 
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const pointer = useRef(false)
+  const onOpenRef = useRef(onOpen)
   const visible = useContext(CustomerOverlay) === 'bag'
   const [list, setList] = useState<List>('bag')
   const [message, announce] = useState('')
@@ -78,6 +79,10 @@ export function ShoppingButton({ onOpen, onShop }: { onOpen: (open: boolean) => 
   const bag = list === 'bag'
   const checking = entries.some(item => reviews.get(productIdentityKey(item)) === 'checking')
   const total = visible && bag ? subtotal(guest.bag, reviews) : null
+
+  useLayoutEffect(() => {
+    onOpenRef.current = onOpen
+  })
 
   useLayoutEffect(() => {
     // Removing or moving a focused row also removes its button.
@@ -105,12 +110,25 @@ export function ShoppingButton({ onOpen, onShop }: { onOpen: (open: boolean) => 
         refreshIfOpen()
       }
     }
+    const openFromOverlay = (event: Event) => {
+      const detail = (event as CustomEvent<List>).detail
+      const targetList: List = detail === 'saved' ? 'saved' : 'bag'
+      pointer.current = false
+      setList(targetList)
+      announce('')
+      if (catalogue.isOnline()) shopping.refresh()
+      else shopping.offline()
+      onOpenRef.current(true)
+      if (!dialog.current?.open) dialog.current?.showModal()
+    }
     window.addEventListener('storage', sync)
     window.addEventListener('hashchange', close)
     window.addEventListener('focus', refreshIfOpen)
+    window.addEventListener('mallverse:open-shopping', openFromOverlay)
     return () => {
       window.removeEventListener('storage', sync)
       window.removeEventListener('hashchange', close)
+      window.removeEventListener('mallverse:open-shopping', openFromOverlay)
       unsubscribe()
       window.removeEventListener('focus', refreshIfOpen)
     }

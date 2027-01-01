@@ -10,6 +10,7 @@ import {
   formatAddressSummary,
   formatInrMinor,
   formatOrderDate,
+  formatShoppingCount,
   INDIAN_STATES,
   ORDER_PROGRESS_STEPS,
   orderProgressIndex,
@@ -33,6 +34,7 @@ import {
 
 export type AccountExperienceProps = {
   titleRef?: RefObject<HTMLHeadingElement | null>
+  titleId?: string
   customer: AccountCustomer
   section: AccountSection
   selectedOrderRef?: string | null
@@ -40,7 +42,10 @@ export type AccountExperienceProps = {
   addresses: readonly SavedAddress[]
   shoppingSummary?: GuestShoppingSummary
   previewMode?: boolean
+  isModalDialog?: boolean
   profileEditable?: boolean
+  ordersAvailable?: boolean
+  addressesAvailable?: boolean
   addressesEditable?: boolean
   busy?: boolean
   statusMessage?: string
@@ -125,6 +130,7 @@ function VerificationTag({ state, channel }: { state: AccountCustomer['emailVeri
 export function AccountExperience(props: AccountExperienceProps) {
   const {
     titleRef,
+    titleId = 'acct-title',
     customer,
     section,
     selectedOrderRef,
@@ -132,7 +138,10 @@ export function AccountExperience(props: AccountExperienceProps) {
     addresses,
     shoppingSummary,
     previewMode = false,
+    isModalDialog = true,
     profileEditable = false,
+    ordersAvailable = true,
+    addressesAvailable = true,
     addressesEditable = false,
     busy = false,
     statusMessage,
@@ -249,8 +258,18 @@ export function AccountExperience(props: AccountExperienceProps) {
   const displayedLastName = profileDirty ? profileDraft.lastName : (customer.lastName ?? '')
   const addressErrorCount = Object.keys(addressErrors).length
 
+  const statusRole = statusTone === 'warning' ? 'alert' : 'status'
+  const showSecurityUnavailable = !previewMode && customer.hasPassword === undefined
+  const activeOrders = ordersAvailable ? orders : []
+  const activeAddresses = addressesAvailable ? addresses : []
+
   return (
-    <div className="acct-shell" role="dialog" aria-modal="true" aria-labelledby="acct-title">
+    <div
+      className="acct-shell"
+      role={isModalDialog ? 'dialog' : undefined}
+      aria-modal={isModalDialog ? 'true' : undefined}
+      aria-labelledby={isModalDialog ? titleId : undefined}
+    >
       {onClose && (
         <button
           type="button"
@@ -307,9 +326,9 @@ export function AccountExperience(props: AccountExperienceProps) {
       <div className="acct-main">
         <div key={stageKey} className="acct-stage">
           {section === 'overview' && (
-            <section className="acct-section" aria-labelledby="acct-title">
+            <section className="acct-section" aria-labelledby={titleId}>
               <div className="acct-eyebrow">Private account</div>
-              <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading">
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
                 {welcomeHeading(customer)}
               </h2>
               <p className="acct-lead acct-tabular">
@@ -317,7 +336,7 @@ export function AccountExperience(props: AccountExperienceProps) {
               </p>
 
               {statusMessage && (
-                <p className="acct-notice" role="status" data-tone={statusTone}>
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
                   {statusMessage}
                 </p>
               )}
@@ -332,10 +351,10 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div>
                     <span className="acct-index-label">Personal details</span>
                     <span className="acct-index-value">
-                      {fullName ?? 'Name not added'}
+                      {fullName ?? (profileEditable ? 'Name not added' : 'Name not available yet')}
                     </span>
                   </div>
-                  <span className="acct-index-action">Manage <span aria-hidden="true">→</span></span>
+                  <span className="acct-index-action">{profileEditable ? 'Manage' : 'View'} <span aria-hidden="true">→</span></span>
                 </button>
 
                 <button
@@ -347,12 +366,14 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div>
                     <span className="acct-index-label">My orders</span>
                     <span className="acct-index-value">
-                      {orders.length === 0
-                        ? 'No orders yet'
-                        : `${orders.length} ${orders.length === 1 ? 'order' : 'orders'} in view`}
+                      {!ordersAvailable
+                        ? 'Order history unavailable'
+                        : activeOrders.length === 0
+                          ? 'No orders yet'
+                          : `${activeOrders.length} ${activeOrders.length === 1 ? 'order' : 'orders'} in view`}
                     </span>
                   </div>
-                  <span className="acct-index-action">View <span aria-hidden="true">→</span></span>
+                  <span className="acct-index-action">{ordersAvailable ? 'View' : 'Details'} <span aria-hidden="true">→</span></span>
                 </button>
 
                 <button
@@ -364,12 +385,14 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div>
                     <span className="acct-index-label">Saved addresses</span>
                     <span className="acct-index-value">
-                      {defaultAddress
-                        ? `${defaultAddress.city}, ${defaultAddress.pinCode}`
-                        : 'No addresses saved'}
+                      {!addressesAvailable
+                        ? 'Addresses unavailable'
+                        : defaultAddress
+                          ? `${defaultAddress.city}, ${defaultAddress.pinCode}`
+                          : 'No addresses saved'}
                     </span>
                   </div>
-                  <span className="acct-index-action">Manage <span aria-hidden="true">→</span></span>
+                  <span className="acct-index-action">{addressesAvailable ? 'Manage' : 'Details'} <span aria-hidden="true">→</span></span>
                 </button>
 
                 <button
@@ -403,11 +426,11 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div className="acct-browser-actions">
                     <button type="button" className="acct-pill-ghost" onClick={onOpenBag}>
                       <BagOutlineIcon />
-                      <span>Bag ({shoppingSummary.bagCount})</span>
+                      <span>Bag ({formatShoppingCount(shoppingSummary.bagCount)})</span>
                     </button>
                     <button type="button" className="acct-pill-ghost" onClick={onOpenWishlist}>
                       <HeartOutlineIcon />
-                      <span>Wishlist ({shoppingSummary.wishlistCount})</span>
+                      <span>Wishlist ({formatShoppingCount(shoppingSummary.wishlistCount)})</span>
                     </button>
                   </div>
                 </div>
@@ -422,19 +445,19 @@ export function AccountExperience(props: AccountExperienceProps) {
           )}
 
           {section === 'profile' && (
-            <section className="acct-section" aria-labelledby="acct-title">
+            <section className="acct-section" aria-labelledby={titleId}>
               <div className="acct-eyebrow">Profile</div>
-              <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading">
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
                 Personal details
               </h2>
               <p className="acct-lead">
                 {profileEditable
                   ? 'Changes here apply only inside this isolated preview.'
-                  : 'Profile editing is not yet connected to the MallVerse backend.'}
+                  : 'Profile editing is not yet available. Only identity details confirmed by your session are shown below.'}
               </p>
 
               {statusMessage && (
-                <p className="acct-notice" role="status" data-tone={statusTone}>
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
                   {statusMessage}
                 </p>
               )}
@@ -537,21 +560,45 @@ export function AccountExperience(props: AccountExperienceProps) {
             </section>
           )}
 
-          {section === 'orders' && !activeOrder && (
-            <section className="acct-section" aria-labelledby="acct-title">
+          {section === 'orders' && !ordersAvailable && (
+            <section className="acct-section" aria-labelledby={titleId}>
               <div className="acct-eyebrow">History</div>
-              <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading">
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
+                My orders
+              </h2>
+              {statusMessage && (
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
+                  {statusMessage}
+                </p>
+              )}
+              <div className="acct-empty">
+                <div className="acct-empty-icon"><OrderBoxIcon /></div>
+                <h3>Order history isn’t available yet</h3>
+                <p>MallVerse order services are not connected right now, so we cannot confirm or display past orders.</p>
+                {onBrowseCatalogue && (
+                  <button type="button" className="acct-pill-primary" onClick={onBrowseCatalogue}>
+                    Browse the boutique
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {section === 'orders' && ordersAvailable && !activeOrder && (
+            <section className="acct-section" aria-labelledby={titleId}>
+              <div className="acct-eyebrow">History</div>
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
                 My orders
               </h2>
               {previewMode && (
                 <p className="acct-lead">
-                  {orders.length === 0
+                  {activeOrders.length === 0
                     ? 'Empty order history preview.'
                     : 'Synthetic orders for visual review. No live order service is connected.'}
                 </p>
               )}
 
-              {orders.length === 0 ? (
+              {activeOrders.length === 0 ? (
                 <div className="acct-empty">
                   <div className="acct-empty-icon"><OrderBoxIcon /></div>
                   <h3>No orders yet</h3>
@@ -608,8 +655,8 @@ export function AccountExperience(props: AccountExperienceProps) {
             </section>
           )}
 
-          {section === 'orders' && activeOrder && (
-            <section className="acct-section" aria-labelledby="acct-title">
+          {section === 'orders' && ordersAvailable && activeOrder && (
+            <section className="acct-section" aria-labelledby={titleId}>
               <button
                 type="button"
                 className="acct-back-link"
@@ -621,7 +668,7 @@ export function AccountExperience(props: AccountExperienceProps) {
               <div className="acct-detail-head">
                 <div>
                   <div className="acct-eyebrow">Order summary</div>
-                  <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading acct-tabular">
+                  <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading acct-tabular">
                     {activeOrder.reference}
                   </h2>
                   <p className="acct-lead">Placed on {formatOrderDate(activeOrder.placedAtIso)}</p>
@@ -703,12 +750,31 @@ export function AccountExperience(props: AccountExperienceProps) {
             </section>
           )}
 
-          {section === 'addresses' && addressMode === 'list' && (
-            <section className="acct-section" aria-labelledby="acct-title">
+          {section === 'addresses' && !addressesAvailable && (
+            <section className="acct-section" aria-labelledby={titleId}>
+              <div className="acct-eyebrow">Delivery</div>
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
+                Saved addresses
+              </h2>
+              {statusMessage && (
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
+                  {statusMessage}
+                </p>
+              )}
+              <div className="acct-empty">
+                <div className="acct-empty-icon"><PinIcon /></div>
+                <h3>Saved addresses aren’t available yet</h3>
+                <p>Address management is not connected right now. Delivery addresses cannot be saved or viewed here yet.</p>
+              </div>
+            </section>
+          )}
+
+          {section === 'addresses' && addressesAvailable && addressMode === 'list' && (
+            <section className="acct-section" aria-labelledby={titleId}>
               <div className="acct-section-head">
                 <div>
                   <div className="acct-eyebrow">Delivery</div>
-                  <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading">
+                  <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
                     Saved addresses
                   </h2>
                 </div>
@@ -720,7 +786,7 @@ export function AccountExperience(props: AccountExperienceProps) {
               </div>
 
               {statusMessage && (
-                <p className="acct-notice" role="status" data-tone={statusTone}>
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
                   {statusMessage}
                 </p>
               )}
@@ -758,7 +824,7 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </div>
               )}
 
-              {addresses.length === 0 ? (
+              {activeAddresses.length === 0 ? (
                 <div className="acct-empty">
                   <div className="acct-empty-icon"><PinIcon /></div>
                   <h3>No saved addresses</h3>
@@ -811,8 +877,8 @@ export function AccountExperience(props: AccountExperienceProps) {
             </section>
           )}
 
-          {section === 'addresses' && addressMode === 'form' && (
-            <section className="acct-section" aria-labelledby="acct-title">
+          {section === 'addresses' && addressesAvailable && addressMode === 'form' && (
+            <section className="acct-section" aria-labelledby={titleId}>
               <button
                 type="button"
                 className="acct-back-link"
@@ -826,7 +892,7 @@ export function AccountExperience(props: AccountExperienceProps) {
               </button>
 
               <div className="acct-eyebrow">{editingAddressId ? 'Edit address' : 'New address'}</div>
-              <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading">
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
                 {editingAddressId ? 'Update delivery address' : 'Add delivery address'}
               </h2>
               {previewMode && (
@@ -1068,14 +1134,22 @@ export function AccountExperience(props: AccountExperienceProps) {
           )}
 
           {section === 'security' && (
-            <section className="acct-section" aria-labelledby="acct-title">
+            <section className="acct-section" aria-labelledby={titleId}>
               <div className="acct-eyebrow">Identity &amp; access</div>
-              <h2 ref={titleRef} id="acct-title" tabIndex={-1} className="acct-heading">
+              <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
                 Account &amp; security
               </h2>
               <p className="acct-lead">
-                Review the sign-in identities on your account. Self-service verification, linking, and password updates are planned for a later release.
+                {showSecurityUnavailable
+                  ? 'Review the sign-in identities confirmed by your session. Self-service verification, linking, and password updates are not available yet.'
+                  : 'Review the sign-in identities on your account. Self-service verification, linking, and password updates are planned for a later release.'}
               </p>
+
+              {statusMessage && (
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
+                  {statusMessage}
+                </p>
+              )}
 
               <div className="acct-security-list">
                 <div className="acct-security-row">

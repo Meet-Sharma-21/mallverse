@@ -119,7 +119,18 @@ html:has(.account-panel[open]) { overflow: hidden; }
   padding: 3.4rem clamp(1.85rem, 4.4vw, 3.85rem) 3rem;
 }
 
-.account-panel button {
+.account-panel[data-view="account"] {
+  width: fit-content;
+  max-width: calc(100vw - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.account-panel:where(:not([data-view="account"])) button {
   min-height: 44px;
   background: none;
   border: 0;
@@ -129,10 +140,10 @@ html:has(.account-panel[open]) { overflow: hidden; }
   color: var(--gold);
 }
 
-.account-panel button:disabled { cursor: not-allowed; opacity: 0.6; }
-.account-panel button[aria-busy="true"]:disabled { cursor: wait; }
-.account-panel button:hover:not(:disabled) { color: #fff; }
-.account-panel button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.account-panel:where(:not([data-view="account"])) button:disabled { cursor: not-allowed; opacity: 0.6; }
+.account-panel:where(:not([data-view="account"])) button[aria-busy="true"]:disabled { cursor: wait; }
+.account-panel:where(:not([data-view="account"])) button:hover:not(:disabled) { color: #fff; }
+.account-panel:where(:not([data-view="account"])) button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 
 .account-panel .account-close {
   position: absolute;

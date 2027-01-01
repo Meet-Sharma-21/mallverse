@@ -9,7 +9,11 @@ import {
 import { createPortal } from 'react-dom'
 import { CustomerOverlay, type Overlay } from '../customerOverlay'
 import atrium from '../home/arrival-atrium.webp'
+import { useShopping } from '../shopping/useShopping'
 import { AuthPanelContent } from './AuthPanelContent'
+import { AccountExperience } from './experience/AccountExperience'
+import { accountCustomerFromIdentity, type AccountSection } from './experience/accountModel'
+import './experience/accountExperience.css'
 import { createOtpClient, validateMobileIdentity, type AuthChannel, type AuthMode } from './otp'
 import { createOtpFlow } from './otpFlow'
 import { registrationPassword } from './password'
@@ -18,6 +22,8 @@ import './account.css'
 
 const account = createSession(fetch)
 const otpClient = createOtpClient(fetch)
+const emptyOrders = [] as const
+const emptyAddresses = [] as const
 const notices = {
   expired: 'Your session ended. Sign in again to continue.',
   registered: 'Registration request received. Sign in with your email and password.',
@@ -27,9 +33,14 @@ const notices = {
 export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }) {
   const open = useContext(CustomerOverlay) === 'account'
   const { state, customer, notice, pending, error } = useSyncExternalStore(account.subscribe, account.snapshot)
+  const { guest } = useShopping()
   const [channel, setChannel] = useState<AuthChannel>('email')
   const [passwordMode, setPasswordMode] = useState(false)
   const [register, setRegister] = useState(false)
+  const [sectionState, setSectionState] = useState<{ forCustomer: string | null; section: AccountSection }>({
+    forCustomer: null,
+    section: 'overview',
+  })
   const [email, setEmail] = useState('')
   const [mobileInput, setMobileInput] = useState('')
   const [validation, setValidation] = useState('')
@@ -39,6 +50,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   const broadcast = useRef<BroadcastChannel | null>(null)
   const pointer = useRef(false)
   const closing = useRef(false)
+  const handoff = useRef<'bag' | 'saved' | 'catalogue' | null>(null)
   const [otp] = useState(() => createOtpFlow({
     requestCode: otpClient.requestCode,
     verifyCode: payload => account.verifyOtp(() => otpClient.verifyCode(payload), payload.signal),
@@ -47,6 +59,12 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   const [, tick] = useState(0)
   const timing = otp.timing()
   const mode: AuthMode = passwordMode ? 'password' : otpState.challenge ? 'otp-verify' : 'otp-entry'
+  const accountCustomer = customer ? accountCustomerFromIdentity(customer) : null
+  const bagCount = guest.bag.reduce((total, line) => total + BigInt(line.quantity), 0n)
+  const wishlistCount = guest.saved.length
+  const activeCustomerId = customer?.id ?? null
+  const section: AccountSection = sectionState.forCustomer === activeCustomerId ? sectionState.section : 'overview'
+  const setSection = (next: AccountSection) => setSectionState({ forCustomer: activeCustomerId, section: next })
 
   useEffect(() => {
     const check = () => { if (!document.hidden) void account.restore() }
@@ -110,7 +128,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     if (closing.current) return
     if (!panel.current?.open) panel.current?.showModal()
     title.current?.focus({ preventScroll: true })
-  }, [open, state, notice, mode, otpState.challenge?.challengeId, otp])
+  }, [open, state, notice, mode, activeCustomerId, section, otpState.challenge?.challengeId, otp])
 
   function resetFeedback() {
     setValidation('')
@@ -120,17 +138,30 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
 
   function dismiss() {
     closing.current = false
-    if (open) onOverlay(null)
+    const nextHandoff = handoff.current
+    handoff.current = null
     otp.reset()
-    if (!pending || pending === 'otp') {
+    if (pending && pending !== 'otp') {
+      setSectionState({ forCustomer: activeCustomerId, section: 'overview' })
+    } else {
       setRegister(false)
       setChannel('email')
       setPasswordMode(false)
+      setSectionState({ forCustomer: null, section: 'overview' })
     }
     setValidation('')
     setEmail('')
     setMobileInput('')
     account.clearFeedback()
+    if (nextHandoff === 'bag' || nextHandoff === 'saved') {
+      window.dispatchEvent(new CustomEvent('mallverse:open-shopping', { detail: nextHandoff }))
+      return
+    }
+    if (open) onOverlay(null)
+    if (nextHandoff === 'catalogue') {
+      if (location.hash !== '#catalogue') location.hash = 'catalogue'
+      return
+    }
     trigger.current?.focus({ preventScroll: true })
     if (pointer.current && document.querySelector('.mall-view[data-inspection="walking"]')) {
       requestAnimationFrame(() => {
@@ -145,8 +176,9 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     setPasswordMode(next === 'password')
   }
 
-  function closePanel() {
+  function closePanel(nextHandoff: 'bag' | 'saved' | 'catalogue' | null = null) {
     if (!panel.current?.open) return
+    handoff.current = nextHandoff
     closing.current = true
     otp.reset()
     panel.current.close()
@@ -173,27 +205,23 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     }
   }
 
-  const heading = customer
-    ? 'Your account'
-    : state === 'unavailable'
-      ? 'Session unavailable'
-      : state === 'checking'
-        ? 'Checking session…'
-        : mode === 'otp-verify'
-          ? 'Enter your code'
-          : mode === 'password'
-            ? register ? 'Create an account' : 'Welcome back'
-            : channel === 'mobile'
-              ? 'Sign in by mobile'
-              : 'Welcome back'
+  const heading = state === 'unavailable'
+    ? 'Session unavailable'
+    : state === 'checking'
+      ? 'Checking session…'
+      : mode === 'otp-verify'
+        ? 'Enter your code'
+        : mode === 'password'
+          ? register ? 'Create an account' : 'Welcome back'
+          : channel === 'mobile'
+            ? 'Sign in by mobile'
+            : 'Welcome back'
 
-  const kicker = customer
-    ? 'Signed in'
-    : mode === 'otp-verify'
-      ? 'Verification code'
-      : mode === 'password' && register
-        ? 'Registration'
-        : 'Customer account'
+  const kicker = mode === 'otp-verify'
+    ? 'Verification code'
+    : mode === 'password' && register
+      ? 'Registration'
+      : 'Customer account'
 
   return (
     <>
@@ -212,6 +240,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
             setRegister(false)
             setChannel('email')
             setPasswordMode(false)
+            setSection('overview')
           }
           onOverlay('account')
         }}
@@ -230,7 +259,8 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
         <dialog
           ref={panel}
           className="account-panel"
-          aria-labelledby="account-title"
+          data-view={accountCustomer ? 'account' : 'auth'}
+          aria-labelledby={accountCustomer ? 'acct-title' : 'account-title'}
           onClose={dismiss}
           onCancel={event => {
             event.preventDefault()
@@ -239,7 +269,40 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
           onKeyDown={event => event.stopPropagation()}
           onClick={event => { if (event.target === panel.current) closePanel() }}
         >
-          {open && (
+          {open && (accountCustomer ? (
+            <AccountExperience
+              key={accountCustomer.id}
+              titleRef={title}
+              titleId="acct-title"
+              customer={accountCustomer}
+              section={section}
+              orders={emptyOrders}
+              addresses={emptyAddresses}
+              shoppingSummary={{ bagCount, wishlistCount }}
+              isModalDialog={false}
+              profileEditable={false}
+              ordersAvailable={false}
+              addressesAvailable={false}
+              addressesEditable={false}
+              busy={!!pending}
+              statusMessage={error}
+              statusTone={error ? 'warning' : 'info'}
+              onSectionChange={next => {
+                if (error) account.clearFeedback()
+                setSection(next)
+              }}
+              onSelectOrder={() => {}}
+              onOpenBag={() => closePanel('bag')}
+              onOpenWishlist={() => closePanel('saved')}
+              onBrowseCatalogue={() => closePanel('catalogue')}
+              onSignOut={() => {
+                void account.submit('logout').then(changed => {
+                  if (changed) broadcast.current?.postMessage('refresh')
+                })
+              }}
+              onClose={() => closePanel()}
+            />
+          ) : (
             <div className="account-spread">
               <div className="account-picture" aria-hidden="true">
                 <img src={atrium} alt="" />
@@ -251,7 +314,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
                 type="button"
                 className="account-close"
                 aria-label="Close account"
-                onClick={closePanel}
+                onClick={() => closePanel()}
               >
                 ×
               </button>
@@ -280,7 +343,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
                 notice={notice ? notices[notice] : undefined}
                 unavailableSession={state === 'unavailable'}
                 checkingSession={state === 'checking'}
-                customer={customer}
+                customer={null}
                 onChannelChange={next => {
                   if (next === channel && !passwordMode) return
                   changeMode('otp-entry')
@@ -325,7 +388,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
                 onEdit={resetFeedback}
               />
             </div>
-          )}
+          ))}
         </dialog>,
         document.body,
       )}

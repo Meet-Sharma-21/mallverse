@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import {
   ACCOUNT_SECTIONS,
+  accountCustomerFromIdentity,
   customerDisplayName,
   customerInitial,
   customerPrimaryIdentifier,
@@ -11,6 +12,7 @@ import {
   formatAddressSummary,
   formatInrMinor,
   formatOrderDate,
+  formatShoppingCount,
   INDIAN_STATES,
   orderProgressIndex,
   orderStatusMeta,
@@ -24,6 +26,7 @@ import {
   type AccountOrder,
   type SavedAddress,
 } from '../src/account/experience/accountModel.ts'
+import { createSession } from '../src/account/session.ts'
 
 const frontendRoot = resolve(import.meta.dirname, '..')
 const readSrc = (rel: string) => readFileSync(resolve(frontendRoot, rel), 'utf8')
@@ -229,10 +232,99 @@ test('account preview isolation, no mock session or storage writes, and reduced-
   assert.match(dataSrc, /@mallverse\.invalid/)
   assert.doesNotMatch(experienceSrc, /loyalty|points|tier|platinum|gold member|reward balance/i)
 
-  // Live approved Account.tsx untouched by preview-only modules.
-  assert.doesNotMatch(liveAccountSrc, /experience\/|AccountPreview/)
+  // Live Account.tsx integrates AccountExperience honestly with zero preview imports or synthetic fixtures.
+  assert.match(liveAccountSrc, /import \{ AccountExperience \} from '\.\/experience\/AccountExperience'/)
+  assert.match(liveAccountSrc, /accountCustomerFromIdentity\(customer\)/)
+  assert.match(liveAccountSrc, /key=\{accountCustomer\.id\}/)
+  assert.match(liveAccountSrc, /isModalDialog=\{false\}/)
+  assert.match(liveAccountSrc, /profileEditable=\{false\}/)
+  assert.match(liveAccountSrc, /ordersAvailable=\{false\}/)
+  assert.match(liveAccountSrc, /addressesAvailable=\{false\}/)
+  assert.match(liveAccountSrc, /addressesEditable=\{false\}/)
+  assert.match(liveAccountSrc, /useShopping\(\)/)
+  assert.match(liveAccountSrc, /mallverse:open-shopping/)
+  assert.doesNotMatch(liveAccountSrc, /AccountPreview|accountPreviewData|accountPreviewEntry|authPreview|mallverse\.invalid|MV-2026-|addr-synth-/)
+
+  // Customer UUID is never rendered in AccountExperience markup.
+  assert.doesNotMatch(experienceSrc, /\{customer\.id\}/)
+
+  // Live unavailable states stay distinct from empty history or empty addresses.
+  assert.match(experienceSrc, /Order history isn’t available yet/)
+  assert.match(experienceSrc, /Saved addresses aren’t available yet/)
+  assert.match(experienceSrc, /Order history unavailable/)
+  assert.match(experienceSrc, /Addresses unavailable/)
+  assert.match(experienceSrc, /Name not available yet/)
+
+  // Base auth panel button rules stay scoped away from the integrated concierge view.
+  const accountCssSrc = readSrc('src/account/account.css')
+  assert.match(accountCssSrc, /\.account-panel\[data-view="account"\]/)
+  assert.match(accountCssSrc, /\.account-panel:where\(:not\(\[data-view="account"\]\)\) button/)
+
+  // Shopping drawer listens for account handoff without duplicating state.
+  const shoppingBtnSrc = readSrc('src/shopping/ShoppingButton.tsx')
+  assert.match(shoppingBtnSrc, /mallverse:open-shopping/)
+  assert.match(shoppingBtnSrc, /detail === 'saved' \? 'saved' : 'bag'/)
 
   // Reduced motion respected explicitly.
   assert.match(cssSrc, /@media \(prefers-reduced-motion: no-preference\)/)
   assert.match(cssSrc, /@media \(prefers-reduced-motion: reduce\)/)
+})
+
+test('accountCustomerFromIdentity keeps names, passwords, and verification states unknown', () => {
+  const emailOnly = accountCustomerFromIdentity({ id: 'uuid-1', email: 'customer@example.invalid' })
+  assert.deepEqual(emailOnly, {
+    id: 'uuid-1',
+    firstName: null,
+    lastName: null,
+    email: 'customer@example.invalid',
+    emailVerification: 'unknown',
+    maskedPhone: null,
+    phoneVerification: 'unknown',
+    hasPassword: undefined,
+  })
+  assert.equal(welcomeHeading(emailOnly), 'Welcome back')
+
+  const mobileOnly = accountCustomerFromIdentity({ id: 'uuid-2', email: null, maskedPhone: '+91 ••••• ••345' })
+  assert.deepEqual(mobileOnly, {
+    id: 'uuid-2',
+    firstName: null,
+    lastName: null,
+    email: null,
+    emailVerification: 'unknown',
+    maskedPhone: '+91 ••••• ••345',
+    phoneVerification: 'unknown',
+    hasPassword: undefined,
+  })
+  assert.equal(customerInitial(mobileOnly), null)
+  assert.equal(customerPrimaryIdentifier(mobileOnly), '+91 ••••• ••345')
+
+  const linked = accountCustomerFromIdentity({
+    id: 'uuid-3',
+    email: 'linked@example.invalid',
+    maskedPhone: '+91 ••••• ••999',
+  })
+  assert.equal(linked.emailVerification, 'unknown')
+  assert.equal(linked.phoneVerification, 'unknown')
+  assert.equal(linked.hasPassword, undefined)
+})
+
+test('formatShoppingCount handles regular numbers and large BigInt quantities cleanly', () => {
+  assert.equal(formatShoppingCount(0), '0')
+  assert.equal(formatShoppingCount(4), '4')
+  assert.equal(formatShoppingCount(99), '99')
+  assert.equal(formatShoppingCount(100), '99+')
+  assert.equal(formatShoppingCount(12n), '12')
+  assert.equal(formatShoppingCount(150n), '99+')
+})
+
+test('cross-tab revalidation replaces stale customer identity completely on account switch', async () => {
+  let active = Response.json({ id: 'cust-a', email: 'first@example.invalid' })
+  const session = createSession(async () => active.clone())
+  await session.restore()
+  assert.deepEqual(session.snapshot().customer, { id: 'cust-a', email: 'first@example.invalid' })
+
+  active = Response.json({ id: 'cust-b', email: null, masked_phone: '+91 ••••• ••789' })
+  await session.revalidate()
+  assert.deepEqual(session.snapshot().customer, { id: 'cust-b', email: null, maskedPhone: '+91 ••••• ••789' })
+  assert.equal(accountCustomerFromIdentity(session.snapshot().customer!).email, null)
 })
