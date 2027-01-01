@@ -27,6 +27,14 @@ function requestCookie(header: string, scope: string) {
   return matches.length === 1 ? matches[0] : undefined
 }
 
+const scopedCookiePath = /^\/api\/v1\/(?:auth|account)\/[A-Za-z0-9/_-]+$/
+
+function shouldForwardCookie(url: string | undefined) {
+  if (!url) return false
+  const path = url.split(/[?#]/, 1)[0]
+  return scopedCookiePath.test(path) && !path.includes('//')
+}
+
 export function apiProxy(raw?: string) {
   const target = resolveTarget(raw)
   const scope = createHash('sha256').update(target).digest('hex').slice(0, 24)
@@ -44,7 +52,7 @@ export function apiProxy(raw?: string) {
       }
       const cookie = requestCookie(req.headers.cookie ?? '', scope)
       delete req.headers.cookie
-      if (cookie && req.url?.startsWith('/api/v1/auth/')) req.headers.cookie = cookie
+      if (cookie && shouldForwardCookie(req.url)) req.headers.cookie = cookie
     },
     configure(server) {
       server.on('proxyRes', response => {

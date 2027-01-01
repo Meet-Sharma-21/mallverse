@@ -232,18 +232,23 @@ test('account preview isolation, no mock session or storage writes, and reduced-
   assert.match(dataSrc, /@mallverse\.invalid/)
   assert.doesNotMatch(experienceSrc, /loyalty|points|tier|platinum|gold member|reward balance/i)
 
-  // Live Account.tsx integrates AccountExperience honestly with zero preview imports or synthetic fixtures.
-  assert.match(liveAccountSrc, /import \{ AccountExperience \} from '\.\/experience\/AccountExperience'/)
+  // Live Account.tsx integrates AccountExperience with live profile/address APIs
+  // while keeping orders unavailable and excluding all preview imports/fixtures.
+  assert.match(liveAccountSrc, /import \{ AccountExperience, type AccountPendingAction \} from '\.\/experience\/AccountExperience'/)
+  assert.match(liveAccountSrc, /createAccountClient\(fetch\)/)
+  assert.match(liveAccountSrc, /createCustomerAccountStore\(accountApi/)
+  assert.match(liveAccountSrc, /accountCustomerFromProfile\(activeProfile\)/)
   assert.match(liveAccountSrc, /accountCustomerFromIdentity\(customer\)/)
   assert.match(liveAccountSrc, /key=\{accountCustomer\.id\}/)
   assert.match(liveAccountSrc, /isModalDialog=\{false\}/)
-  assert.match(liveAccountSrc, /profileEditable=\{false\}/)
+  assert.match(liveAccountSrc, /profileEditable\b/)
   assert.match(liveAccountSrc, /ordersAvailable=\{false\}/)
-  assert.match(liveAccountSrc, /addressesAvailable=\{false\}/)
-  assert.match(liveAccountSrc, /addressesEditable=\{false\}/)
+  assert.match(liveAccountSrc, /addressesAvailable\b/)
+  assert.match(liveAccountSrc, /addressesEditable\b/)
   assert.match(liveAccountSrc, /useShopping\(\)/)
   assert.match(liveAccountSrc, /mallverse:open-shopping/)
   assert.doesNotMatch(liveAccountSrc, /AccountPreview|accountPreviewData|accountPreviewEntry|authPreview|mallverse\.invalid|MV-2026-|addr-synth-/)
+  assert.doesNotMatch(liveAccountSrc, /localStorage|sessionStorage/)
 
   // Customer UUID is never rendered in AccountExperience markup.
   assert.doesNotMatch(experienceSrc, /\{customer\.id\}/)

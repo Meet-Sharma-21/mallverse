@@ -1,7 +1,8 @@
-import { useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { formatNationalMobileDisplay, validateMobileIdentity } from '../otp.ts'
 import {
   ACCOUNT_SECTIONS,
+  cleanOptionalName,
   customerDisplayName,
   customerInitial,
   customerPrimaryIdentifier,
@@ -12,6 +13,9 @@ import {
   formatOrderDate,
   formatShoppingCount,
   INDIAN_STATES,
+  MAX_SAVED_ADDRESSES,
+  normalizeAccountText,
+  normalizeAddressMobileToNational,
   ORDER_PROGRESS_STEPS,
   orderProgressIndex,
   orderStatusMeta,
@@ -32,6 +36,16 @@ import {
   type SavedAddress,
 } from './accountModel.ts'
 
+export type AccountResourceState = 'idle' | 'loading' | 'ready' | 'error'
+export type AccountPendingAction =
+  | 'profile'
+  | 'address-create'
+  | 'address-update'
+  | 'address-delete'
+  | 'address-default'
+  | 'signout'
+  | null
+
 export type AccountExperienceProps = {
   titleRef?: RefObject<HTMLHeadingElement | null>
   titleId?: string
@@ -44,18 +58,28 @@ export type AccountExperienceProps = {
   previewMode?: boolean
   isModalDialog?: boolean
   profileEditable?: boolean
+  profileStatus?: AccountResourceState
+  profileError?: string
   ordersAvailable?: boolean
   addressesAvailable?: boolean
   addressesEditable?: boolean
+  addressesStatus?: AccountResourceState
+  addressesError?: string
+  addressesCountLimit?: number
   busy?: boolean
+  pendingAction?: AccountPendingAction
+  mutatingAddressId?: string | null
   statusMessage?: string
   statusTone?: 'info' | 'warning' | 'success'
   onSectionChange: (section: AccountSection) => void
   onSelectOrder: (reference: string | null) => void
-  onSaveProfile?: (draft: ProfileDraft) => void
-  onSaveAddress?: (draft: AddressDraft, editingId: string | null) => void
-  onSetDefaultAddress?: (id: string) => void
-  onDeleteAddress?: (id: string) => void
+  onRetryProfile?: () => void
+  onRetryAddresses?: () => void
+  onClearStatus?: () => void
+  onSaveProfile?: (draft: ProfileDraft) => boolean | void | Promise<boolean | void>
+  onSaveAddress?: (draft: AddressDraft, editingId: string | null) => boolean | void | Promise<boolean | void>
+  onSetDefaultAddress?: (id: string) => boolean | void | Promise<boolean | void>
+  onDeleteAddress?: (id: string) => boolean | void | Promise<boolean | void>
   onOpenBag?: () => void
   onOpenWishlist?: () => void
   onBrowseCatalogue?: () => void
@@ -140,14 +164,24 @@ export function AccountExperience(props: AccountExperienceProps) {
     previewMode = false,
     isModalDialog = true,
     profileEditable = false,
+    profileStatus = 'ready',
+    profileError,
     ordersAvailable = true,
     addressesAvailable = true,
     addressesEditable = false,
+    addressesStatus = 'ready',
+    addressesError,
+    addressesCountLimit = MAX_SAVED_ADDRESSES,
     busy = false,
+    pendingAction = null,
+    mutatingAddressId = null,
     statusMessage,
     statusTone = 'info',
     onSectionChange,
     onSelectOrder,
+    onRetryProfile,
+    onRetryAddresses,
+    onClearStatus,
     onSaveProfile,
     onSaveAddress,
     onSetDefaultAddress,
@@ -172,18 +206,76 @@ export function AccountExperience(props: AccountExperienceProps) {
   const [addressErrors, setAddressErrors] = useState<AddressErrors>({})
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
 
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null)
+  const removeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const restoreDeleteFocusId = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (confirmDeleteId) {
+      cancelDeleteRef.current?.focus({ preventScroll: true })
+    } else if (restoreDeleteFocusId.current) {
+      const targetId = restoreDeleteFocusId.current
+      restoreDeleteFocusId.current = null
+      removeButtonRefs.current.get(targetId)?.focus({ preventScroll: true })
+    }
+  }, [confirmDeleteId])
+
+  const isSigningOut = pendingAction === 'signout' || (busy && pendingAction === null && !previewMode)
+  const isSavingProfile = pendingAction === 'profile' || (busy && section === 'profile' && pendingAction === null)
+  const isSavingAddress = pendingAction === 'address-create' || pendingAction === 'address-update' || (busy && section === 'addresses' && addressMode === 'form' && pendingAction === null)
+  const isDeletingAddress = pendingAction === 'address-delete'
+  const isSettingDefault = pendingAction === 'address-default'
+
   const initial = customerInitial(customer)
   const fullName = customerDisplayName(customer)
   const primaryId = customerPrimaryIdentifier(customer)
-  const defaultAddress = addresses.find(item => item.isDefault) ?? addresses[0] ?? null
+  const defaultAddress = addresses.find(item => item.isDefault) ?? null
   const activeOrder = selectedOrderRef ? orders.find(order => order.reference === selectedOrderRef) ?? null : null
   const deletingAddress = confirmDeleteId ? addresses.find(item => item.id === confirmDeleteId) ?? null : null
+  const editingAddress = editingAddressId ? addresses.find(item => item.id === editingAddressId) ?? null : null
+
+  const savedFirst = cleanOptionalName(customer.firstName) ?? ''
+  const savedLast = cleanOptionalName(customer.lastName) ?? ''
+  const displayedFirstName = profileDirty ? profileDraft.firstName : (customer.firstName ?? '')
+  const displayedLastName = profileDirty ? profileDraft.lastName : (customer.lastName ?? '')
+  const hasProfileChanges =
+    normalizeAccountText(displayedFirstName) !== savedFirst ||
+    normalizeAccountText(displayedLastName) !== savedLast
+
+  const editingBaseline = editingAddress ? draftFromAddress(editingAddress) : null
+  const hasAddressChanges = !editingBaseline || (
+    normalizeAccountText(addressDraft.recipientName) !== normalizeAccountText(editingBaseline.recipientName) ||
+    normalizeAddressMobileToNational(addressDraft.mobile) !== editingBaseline.mobile ||
+    normalizeAccountText(addressDraft.pinCode) !== editingBaseline.pinCode ||
+    normalizeAccountText(addressDraft.houseNumber) !== normalizeAccountText(editingBaseline.houseNumber) ||
+    normalizeAccountText(addressDraft.street) !== normalizeAccountText(editingBaseline.street) ||
+    normalizeAccountText(addressDraft.locality) !== normalizeAccountText(editingBaseline.locality) ||
+    normalizeAccountText(addressDraft.landmark) !== normalizeAccountText(editingBaseline.landmark) ||
+    normalizeAccountText(addressDraft.city) !== normalizeAccountText(editingBaseline.city) ||
+    normalizeAccountText(addressDraft.state) !== normalizeAccountText(editingBaseline.state)
+  )
+
+  const profileLoading = !previewMode && profileStatus === 'loading'
+  const profileFailed = !previewMode && profileStatus === 'error'
+  const addressesLoading = !previewMode && addressesAvailable && addressesStatus === 'loading'
+  const addressesFailed = !previewMode && addressesAvailable && addressesStatus === 'error'
+  const atAddressLimit = addressesAvailable && addressesStatus === 'ready' && addresses.length >= addressesCountLimit
+
+  function closeDeleteConfirm(restoreFocus = false) {
+    if (restoreFocus && confirmDeleteId) {
+      restoreDeleteFocusId.current = confirmDeleteId
+    } else {
+      restoreDeleteFocusId.current = null
+    }
+    setConfirmDeleteId(null)
+  }
 
   function navigateSection(next: AccountSection) {
+    if (busy && next !== section) return
     setAddressMode('list')
     setEditingAddressId(null)
     setAddressErrors({})
-    setConfirmDeleteId(null)
+    closeDeleteConfirm(false)
     if (next !== 'orders') onSelectOrder(null)
     if (next === 'profile' && !profileDirty) {
       setProfileDraft({ firstName: customer.firstName ?? '', lastName: customer.lastName ?? '' })
@@ -192,60 +284,82 @@ export function AccountExperience(props: AccountExperienceProps) {
     onSectionChange(next)
   }
 
-  function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!profileEditable || busy) return
-    const nextErrors = validateProfileDraft(profileDraft)
+    if (!profileEditable || busy || profileLoading || profileFailed || !hasProfileChanges) return
+    const nextErrors = validateProfileDraft({
+      firstName: displayedFirstName,
+      lastName: displayedLastName,
+    })
     setProfileErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
-    setProfileDirty(false)
-    onSaveProfile?.({
-      firstName: profileDraft.firstName.trim(),
-      lastName: profileDraft.lastName.trim(),
+    const result = await onSaveProfile?.({
+      firstName: normalizeAccountText(displayedFirstName),
+      lastName: normalizeAccountText(displayedLastName),
     })
+    if (result !== false) {
+      setProfileDirty(false)
+    }
   }
 
   function openNewAddressForm() {
+    if (busy || atAddressLimit) return
+    onClearStatus?.()
     setEditingAddressId(null)
     setAddressDraft(emptyAddressDraft(addresses.length === 0))
     setAddressErrors({})
-    setConfirmDeleteId(null)
+    closeDeleteConfirm(false)
     setAddressMode('form')
   }
 
   function openEditAddressForm(address: SavedAddress) {
+    if (busy) return
+    onClearStatus?.()
     setEditingAddressId(address.id)
     setAddressDraft(draftFromAddress(address))
     setAddressErrors({})
-    setConfirmDeleteId(null)
+    closeDeleteConfirm(false)
     setAddressMode('form')
   }
 
-  function handleAddressSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleAddressSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!addressesEditable || busy) return
+    if (editingAddressId && !hasAddressChanges) return
     const nextErrors = validateIndianAddress(addressDraft)
     setAddressErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return
     const validatedPhone = validateMobileIdentity(addressDraft.mobile)
-    onSaveAddress?.(
+    const result = await onSaveAddress?.(
       {
         ...addressDraft,
-        recipientName: addressDraft.recipientName.trim(),
-        mobile: validatedPhone.ok ? validatedPhone.nationalDigits : addressDraft.mobile.trim(),
-        pinCode: addressDraft.pinCode.trim(),
-        houseNumber: addressDraft.houseNumber.trim(),
-        street: addressDraft.street.trim(),
-        locality: addressDraft.locality.trim(),
-        landmark: addressDraft.landmark.trim(),
-        city: addressDraft.city.trim(),
-        state: addressDraft.state.trim(),
+        recipientName: normalizeAccountText(addressDraft.recipientName),
+        mobile: validatedPhone.ok ? validatedPhone.nationalDigits : normalizeAccountText(addressDraft.mobile),
+        pinCode: normalizeAccountText(addressDraft.pinCode),
+        houseNumber: normalizeAccountText(addressDraft.houseNumber),
+        street: normalizeAccountText(addressDraft.street),
+        locality: normalizeAccountText(addressDraft.locality),
+        landmark: normalizeAccountText(addressDraft.landmark),
+        city: normalizeAccountText(addressDraft.city),
+        state: normalizeAccountText(addressDraft.state),
       },
       editingAddressId,
     )
-    setAddressMode('list')
-    setEditingAddressId(null)
-    setAddressErrors({})
+    if (result !== false) {
+      setAddressMode('list')
+      setEditingAddressId(null)
+      setAddressErrors({})
+      titleRef?.current?.focus({ preventScroll: true })
+    }
+  }
+
+  async function handleConfirmDelete(id: string) {
+    if (busy) return
+    const result = await onDeleteAddress?.(id)
+    if (result !== false) {
+      closeDeleteConfirm(false)
+      titleRef?.current?.focus({ preventScroll: true })
+    }
   }
 
   const stageKey = section === 'orders' && activeOrder
@@ -254,14 +368,13 @@ export function AccountExperience(props: AccountExperienceProps) {
       ? `addr-form-${editingAddressId ?? 'new'}`
       : section
 
-  const displayedFirstName = profileDirty ? profileDraft.firstName : (customer.firstName ?? '')
-  const displayedLastName = profileDirty ? profileDraft.lastName : (customer.lastName ?? '')
-  const addressErrorCount = Object.keys(addressErrors).length
+  const addressErrorCount = Object.values(addressErrors).filter(Boolean).length
 
   const statusRole = statusTone === 'warning' ? 'alert' : 'status'
-  const showSecurityUnavailable = !previewMode && customer.hasPassword === undefined
+  const showSecurityUnavailable = !previewMode && !profileLoading && customer.hasPassword === undefined
   const activeOrders = ordersAvailable ? orders : []
   const activeAddresses = addressesAvailable ? addresses : []
+  const isFirstAddressCreate = !editingAddressId && activeAddresses.length === 0
 
   return (
     <div
@@ -318,7 +431,7 @@ export function AccountExperience(props: AccountExperienceProps) {
             disabled={busy}
             onClick={onSignOut}
           >
-            {busy ? 'Signing out…' : 'Sign out'}
+            {isSigningOut ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
       </aside>
@@ -329,7 +442,7 @@ export function AccountExperience(props: AccountExperienceProps) {
             <section className="acct-section" aria-labelledby={titleId}>
               <div className="acct-eyebrow">Private account</div>
               <h2 ref={titleRef} id={titleId} tabIndex={-1} className="acct-heading">
-                {welcomeHeading(customer)}
+                {profileLoading ? 'Welcome back' : welcomeHeading(customer)}
               </h2>
               <p className="acct-lead acct-tabular">
                 {primaryId}
@@ -351,7 +464,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div>
                     <span className="acct-index-label">Personal details</span>
                     <span className="acct-index-value">
-                      {fullName ?? (profileEditable ? 'Name not added' : 'Name not available yet')}
+                      {profileLoading ? (
+                        <span className="acct-skeleton acct-skeleton-inline" aria-label="Loading personal details" />
+                      ) : profileFailed ? (
+                        'Details unavailable'
+                      ) : (
+                        fullName ?? (profileEditable ? 'Name not added' : 'Name not available yet')
+                      )}
                     </span>
                   </div>
                   <span className="acct-index-action">{profileEditable ? 'Manage' : 'View'} <span aria-hidden="true">→</span></span>
@@ -385,11 +504,17 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div>
                     <span className="acct-index-label">Saved addresses</span>
                     <span className="acct-index-value">
-                      {!addressesAvailable
-                        ? 'Addresses unavailable'
-                        : defaultAddress
-                          ? `${defaultAddress.city}, ${defaultAddress.pinCode}`
-                          : 'No addresses saved'}
+                      {!addressesAvailable ? (
+                        'Addresses unavailable'
+                      ) : addressesLoading ? (
+                        <span className="acct-skeleton acct-skeleton-inline" aria-label="Loading saved addresses" />
+                      ) : addressesFailed ? (
+                        'Addresses unavailable'
+                      ) : defaultAddress ? (
+                        `${defaultAddress.city}, ${defaultAddress.pinCode}`
+                      ) : (
+                        'No addresses saved'
+                      )}
                     </span>
                   </div>
                   <span className="acct-index-action">{addressesAvailable ? 'Manage' : 'Details'} <span aria-hidden="true">→</span></span>
@@ -438,7 +563,7 @@ export function AccountExperience(props: AccountExperienceProps) {
 
               <div className="acct-mobile-signout">
                 <button type="button" className="acct-link-muted" disabled={busy} onClick={onSignOut}>
-                  {busy ? 'Signing out…' : 'Sign out'}
+                  {isSigningOut ? 'Signing out…' : 'Sign out'}
                 </button>
               </div>
             </section>
@@ -451,9 +576,11 @@ export function AccountExperience(props: AccountExperienceProps) {
                 Personal details
               </h2>
               <p className="acct-lead">
-                {profileEditable
+                {previewMode
                   ? 'Changes here apply only inside this isolated preview.'
-                  : 'Profile editing is not yet available. Only identity details confirmed by your session are shown below.'}
+                  : profileEditable
+                    ? 'Update how MallVerse welcomes you. Sign-in details remain read-only.'
+                    : 'Profile editing is not yet available. Only identity details confirmed by your session are shown below.'}
               </p>
 
               {statusMessage && (
@@ -462,101 +589,185 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </p>
               )}
 
-              <form className="acct-form" noValidate aria-busy={busy} onSubmit={handleProfileSubmit}>
-                <div className="acct-form-grid">
-                  <div className="acct-field">
-                    <label htmlFor="acct-first-name">First name</label>
-                    <input
-                      id="acct-first-name"
-                      type="text"
-                      autoComplete="given-name"
-                      placeholder={profileEditable ? 'Add first name' : 'Not available yet'}
-                      value={displayedFirstName}
-                      readOnly={!profileEditable || busy}
-                      aria-invalid={!!profileErrors.firstName || undefined}
-                      aria-describedby={profileErrors.firstName ? 'acct-first-name-err' : undefined}
-                      onChange={event => {
-                        setProfileDirty(true)
-                        setProfileDraft(prev => ({
-                          firstName: event.currentTarget.value,
-                          lastName: profileDirty ? prev.lastName : (customer.lastName ?? ''),
-                        }))
-                        setProfileErrors(prev => ({ ...prev, firstName: undefined }))
-                      }}
-                    />
-                    {profileErrors.firstName && (
-                      <span id="acct-first-name-err" className="acct-field-error" role="alert">
-                        {profileErrors.firstName}
+              {profileEditable && profileLoading ? (
+                <div className="acct-form" aria-busy="true">
+                  <p className="acct-sr-only" role="status">Loading personal details…</p>
+                  <div className="acct-form-grid">
+                    <div className="acct-field">
+                      <span className="acct-skeleton acct-skeleton-label" aria-hidden="true" />
+                      <span className="acct-skeleton acct-skeleton-input" aria-hidden="true" />
+                    </div>
+                    <div className="acct-field">
+                      <span className="acct-skeleton acct-skeleton-label" aria-hidden="true" />
+                      <span className="acct-skeleton acct-skeleton-input" aria-hidden="true" />
+                    </div>
+                  </div>
+                  <div className="acct-readonly-block">
+                    <div className="acct-readonly-row">
+                      <div>
+                        <span className="acct-index-label">Email address</span>
+                        <strong className="acct-tabular">{customer.email ?? 'No email address on file'}</strong>
+                      </div>
+                      {customer.email && <span className="acct-skeleton acct-skeleton-tag" aria-hidden="true" />}
+                    </div>
+                    <div className="acct-readonly-row">
+                      <div>
+                        <span className="acct-index-label">Mobile number</span>
+                        <strong className="acct-tabular">{customer.maskedPhone ?? 'No mobile number on file'}</strong>
+                      </div>
+                      {customer.maskedPhone && <span className="acct-skeleton acct-skeleton-tag" aria-hidden="true" />}
+                    </div>
+                  </div>
+                </div>
+              ) : profileEditable && profileFailed ? (
+                <div className="acct-form">
+                  <div className="acct-notice acct-notice-action" role="alert" data-tone="warning">
+                    <span>{profileError ?? 'Your personal details are temporarily unavailable. Please try again shortly.'}</span>
+                    {onRetryProfile && (
+                      <button type="button" className="acct-pill-ghost" onClick={onRetryProfile}>
+                        Try again
+                      </button>
+                    )}
+                  </div>
+                  <div className="acct-readonly-block">
+                    <div className="acct-readonly-row">
+                      <div>
+                        <span className="acct-index-label">Email address</span>
+                        <strong className="acct-tabular">{customer.email ?? 'No email address on file'}</strong>
+                      </div>
+                    </div>
+                    <div className="acct-readonly-row">
+                      <div>
+                        <span className="acct-index-label">Mobile number</span>
+                        <strong className="acct-tabular">{customer.maskedPhone ?? 'No mobile number on file'}</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <form className="acct-form" noValidate aria-busy={isSavingProfile} onSubmit={event => { void handleProfileSubmit(event) }}>
+                  <div className="acct-form-grid">
+                    <div className="acct-field">
+                      <label htmlFor="acct-first-name">First name</label>
+                      <input
+                        id="acct-first-name"
+                        type="text"
+                        autoComplete="given-name"
+                        placeholder={profileEditable ? 'Add first name' : 'Not available yet'}
+                        value={displayedFirstName}
+                        readOnly={!profileEditable || busy}
+                        aria-invalid={!!profileErrors.firstName || undefined}
+                        aria-describedby={profileErrors.firstName ? 'acct-first-name-err' : undefined}
+                        onChange={event => {
+                          const nextValue = event.currentTarget.value
+                          setProfileDirty(true)
+                          setProfileDraft(prev => ({
+                            firstName: nextValue,
+                            lastName: profileDirty ? prev.lastName : (customer.lastName ?? ''),
+                          }))
+                          setProfileErrors(prev => ({ ...prev, firstName: undefined }))
+                        }}
+                      />
+                      {profileErrors.firstName && (
+                        <span id="acct-first-name-err" className="acct-field-error" role="alert">
+                          {profileErrors.firstName}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="acct-field">
+                      <label htmlFor="acct-last-name">Last name</label>
+                      <input
+                        id="acct-last-name"
+                        type="text"
+                        autoComplete="family-name"
+                        placeholder={profileEditable ? 'Add last name' : 'Not available yet'}
+                        value={displayedLastName}
+                        readOnly={!profileEditable || busy}
+                        aria-invalid={!!profileErrors.lastName || undefined}
+                        aria-describedby={profileErrors.lastName ? 'acct-last-name-err' : undefined}
+                        onChange={event => {
+                          const nextValue = event.currentTarget.value
+                          setProfileDirty(true)
+                          setProfileDraft(prev => ({
+                            firstName: profileDirty ? prev.firstName : (customer.firstName ?? ''),
+                            lastName: nextValue,
+                          }))
+                          setProfileErrors(prev => ({ ...prev, lastName: undefined }))
+                        }}
+                      />
+                      {profileErrors.lastName && (
+                        <span id="acct-last-name-err" className="acct-field-error" role="alert">
+                          {profileErrors.lastName}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="acct-readonly-block">
+                    <div className="acct-readonly-row">
+                      <div>
+                        <span className="acct-index-label">Email address</span>
+                        <strong className="acct-tabular">
+                          {customer.email ?? 'No email address on file'}
+                        </strong>
+                      </div>
+                      {customer.email && (
+                        <VerificationTag state={customer.emailVerification} channel="email" />
+                      )}
+                    </div>
+
+                    <div className="acct-readonly-row">
+                      <div>
+                        <span className="acct-index-label">Mobile number</span>
+                        <strong className="acct-tabular">
+                          {customer.maskedPhone ?? 'No mobile number on file'}
+                        </strong>
+                      </div>
+                      {customer.maskedPhone && (
+                        <VerificationTag state={customer.phoneVerification} channel="mobile" />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="acct-form-actions">
+                    {profileEditable ? (
+                      <>
+                        <button
+                          type="submit"
+                          className="acct-pill-primary"
+                          disabled={busy || !hasProfileChanges}
+                          aria-busy={isSavingProfile || undefined}
+                        >
+                          {isSavingProfile ? (
+                            <span className="acct-btn-inner">
+                              <span className="acct-spinner acct-spinner-dark" aria-hidden="true" />
+                              Saving…
+                            </span>
+                          ) : previewMode ? 'Save preview changes' : 'Save changes'}
+                        </button>
+                        {hasProfileChanges && !busy && (
+                          <button
+                            type="button"
+                            className="acct-link-muted"
+                            onClick={() => {
+                              setProfileDirty(false)
+                              setProfileDraft({ firstName: customer.firstName ?? '', lastName: customer.lastName ?? '' })
+                              setProfileErrors({})
+                            }}
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="acct-caption">
+                        Contact changes and profile updates will appear here once supported.
                       </span>
                     )}
                   </div>
-
-                  <div className="acct-field">
-                    <label htmlFor="acct-last-name">Last name</label>
-                    <input
-                      id="acct-last-name"
-                      type="text"
-                      autoComplete="family-name"
-                      placeholder={profileEditable ? 'Add last name' : 'Not available yet'}
-                      value={displayedLastName}
-                      readOnly={!profileEditable || busy}
-                      aria-invalid={!!profileErrors.lastName || undefined}
-                      aria-describedby={profileErrors.lastName ? 'acct-last-name-err' : undefined}
-                      onChange={event => {
-                        setProfileDirty(true)
-                        setProfileDraft(prev => ({
-                          firstName: profileDirty ? prev.firstName : (customer.firstName ?? ''),
-                          lastName: event.currentTarget.value,
-                        }))
-                        setProfileErrors(prev => ({ ...prev, lastName: undefined }))
-                      }}
-                    />
-                    {profileErrors.lastName && (
-                      <span id="acct-last-name-err" className="acct-field-error" role="alert">
-                        {profileErrors.lastName}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="acct-readonly-block">
-                  <div className="acct-readonly-row">
-                    <div>
-                      <span className="acct-index-label">Email address</span>
-                      <strong className="acct-tabular">
-                        {customer.email ?? 'No email address on file'}
-                      </strong>
-                    </div>
-                    {customer.email && (
-                      <VerificationTag state={customer.emailVerification} channel="email" />
-                    )}
-                  </div>
-
-                  <div className="acct-readonly-row">
-                    <div>
-                      <span className="acct-index-label">Mobile number</span>
-                      <strong className="acct-tabular">
-                        {customer.maskedPhone ?? 'No mobile number on file'}
-                      </strong>
-                    </div>
-                    {customer.maskedPhone && (
-                      <VerificationTag state={customer.phoneVerification} channel="mobile" />
-                    )}
-                  </div>
-                </div>
-
-                <div className="acct-form-actions">
-                  {profileEditable ? (
-                    <button type="submit" className="acct-pill-primary" disabled={busy}>
-                      {busy ? 'Saving…' : previewMode ? 'Save preview changes' : 'Save changes'}
-                    </button>
-                  ) : (
-                    <span className="acct-caption">
-                      Contact changes and profile updates will appear here once supported.
-                    </span>
-                  )}
-                </div>
-              </form>
+                </form>
+              )}
             </section>
           )}
 
@@ -778,12 +989,25 @@ export function AccountExperience(props: AccountExperienceProps) {
                     Saved addresses
                   </h2>
                 </div>
-                {addressesEditable && (
-                  <button type="button" className="acct-pill-primary acct-head-cta" onClick={openNewAddressForm}>
+                {addressesEditable && !addressesLoading && activeAddresses.length > 0 && (
+                  <button
+                    type="button"
+                    className="acct-pill-primary acct-head-cta"
+                    disabled={busy || atAddressLimit || addressesFailed}
+                    onClick={openNewAddressForm}
+                  >
                     Add address
                   </button>
                 )}
               </div>
+
+              {!previewMode && addressesEditable && addressesStatus === 'ready' && activeAddresses.length > 0 && (
+                <p className="acct-count-note acct-tabular">
+                  {atAddressLimit
+                    ? `You have reached the limit of ${addressesCountLimit} saved addresses. Remove one to add another.`
+                    : `${activeAddresses.length} of ${addressesCountLimit} saved addresses`}
+                </p>
+              )}
 
               {statusMessage && (
                 <p className="acct-notice" role={statusRole} data-tone={statusTone}>
@@ -797,26 +1021,59 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </p>
               )}
 
+              {addressesFailed && activeAddresses.length > 0 && (
+                <div className="acct-notice acct-notice-action" role="alert" data-tone="warning">
+                  <span>{addressesError ?? 'Saved addresses are temporarily unavailable. Please try again shortly.'}</span>
+                  {onRetryAddresses && (
+                    <button type="button" className="acct-pill-ghost" onClick={onRetryAddresses}>
+                      Try again
+                    </button>
+                  )}
+                </div>
+              )}
+
               {deletingAddress && (
-                <div className="acct-confirm" role="alertdialog" aria-labelledby="acct-confirm-title">
+                <div
+                  className="acct-confirm"
+                  role="alertdialog"
+                  aria-labelledby="acct-confirm-title"
+                  onKeyDown={event => {
+                    if (event.key === 'Escape' && !busy) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      closeDeleteConfirm(true)
+                    }
+                  }}
+                >
                   <p id="acct-confirm-title">
                     Remove delivery address for <strong>{deletingAddress.recipientName}</strong> ({formatAddressSummary(deletingAddress)})?
                   </p>
+                  {deletingAddress.isDefault && activeAddresses.length > 1 && (
+                    <p className="acct-confirm-sub">
+                      MallVerse will assign your next default delivery address automatically.
+                    </p>
+                  )}
                   <div className="acct-confirm-actions">
                     <button
                       type="button"
                       className="acct-pill-danger"
-                      onClick={() => {
-                        onDeleteAddress?.(deletingAddress.id)
-                        setConfirmDeleteId(null)
-                      }}
+                      disabled={busy}
+                      aria-busy={(isDeletingAddress && mutatingAddressId === deletingAddress.id) || undefined}
+                      onClick={() => { void handleConfirmDelete(deletingAddress.id) }}
                     >
-                      Remove address
+                      {isDeletingAddress && mutatingAddressId === deletingAddress.id ? (
+                        <span className="acct-btn-inner">
+                          <span className="acct-spinner" aria-hidden="true" />
+                          Removing…
+                        </span>
+                      ) : 'Remove address'}
                     </button>
                     <button
+                      ref={cancelDeleteRef}
                       type="button"
                       className="acct-pill-ghost"
-                      onClick={() => setConfirmDeleteId(null)}
+                      disabled={busy}
+                      onClick={() => closeDeleteConfirm(true)}
                     >
                       Cancel
                     </button>
@@ -824,54 +1081,105 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </div>
               )}
 
-              {activeAddresses.length === 0 ? (
+              {addressesLoading ? (
+                <div className="acct-address-list" aria-busy="true">
+                  <p className="acct-sr-only" role="status">Loading saved addresses…</p>
+                  {[0, 1].map(item => (
+                    <div key={item} className="acct-address-row" aria-hidden="true">
+                      <div className="acct-skeleton-stack">
+                        <span className="acct-skeleton acct-skeleton-title" />
+                        <span className="acct-skeleton acct-skeleton-line" />
+                        <span className="acct-skeleton acct-skeleton-line-short" />
+                      </div>
+                      <span className="acct-skeleton acct-skeleton-actions" />
+                    </div>
+                  ))}
+                </div>
+              ) : addressesFailed && activeAddresses.length === 0 ? (
+                <div className="acct-empty" role="alert">
+                  <div className="acct-empty-icon"><PinIcon /></div>
+                  <h3>Couldn’t load saved addresses</h3>
+                  <p>{addressesError ?? 'Saved addresses are temporarily unavailable. Please try again shortly.'}</p>
+                  {onRetryAddresses && (
+                    <button type="button" className="acct-pill-primary" onClick={onRetryAddresses}>
+                      Try again
+                    </button>
+                  )}
+                </div>
+              ) : activeAddresses.length === 0 ? (
                 <div className="acct-empty">
                   <div className="acct-empty-icon"><PinIcon /></div>
                   <h3>No saved addresses</h3>
                   <p>Add an Indian delivery address for a smoother future checkout experience.</p>
                   {addressesEditable && (
-                    <button type="button" className="acct-pill-primary" onClick={openNewAddressForm}>
+                    <button type="button" className="acct-pill-primary" disabled={busy} onClick={openNewAddressForm}>
                       Add your first address
                     </button>
                   )}
                 </div>
               ) : (
                 <ul className="acct-address-list" aria-label="Saved delivery addresses">
-                  {addresses.map(address => (
-                    <li key={address.id} className="acct-address-row">
-                      <div className="acct-address-main">
-                        <div className="acct-address-top">
-                          <strong>{address.recipientName}</strong>
-                          {address.isDefault && (
-                            <span className="acct-default-tag">
-                              <span aria-hidden="true">◆</span> Default
-                            </span>
-                          )}
+                  {addresses.map(address => {
+                    const rowBusy = mutatingAddressId === address.id
+                    return (
+                      <li key={address.id} className="acct-address-row">
+                        <div className="acct-address-main">
+                          <div className="acct-address-top">
+                            <strong>{address.recipientName}</strong>
+                            {address.isDefault && (
+                              <span className="acct-default-tag">
+                                <span aria-hidden="true">◆</span> Default
+                              </span>
+                            )}
+                          </div>
+                          <p className="acct-address-lines">
+                            {address.houseNumber}, {address.street}<br />
+                            {address.locality}{address.landmark ? `, near ${address.landmark}` : ''}<br />
+                            {address.city}, {address.state} {address.pinCode}<br />
+                            {address.country} · <span className="acct-tabular">{address.maskedMobile}</span>
+                          </p>
                         </div>
-                        <p className="acct-address-lines">
-                          {address.houseNumber}, {address.street}<br />
-                          {address.locality}{address.landmark ? `, near ${address.landmark}` : ''}<br />
-                          {address.city}, {address.state} {address.pinCode}<br />
-                          {address.country} · <span className="acct-tabular">{address.maskedMobile}</span>
-                        </p>
-                      </div>
-                      {addressesEditable && (
-                        <div className="acct-address-actions">
-                          <button type="button" className="acct-link-gold" onClick={() => openEditAddressForm(address)}>
-                            Edit
-                          </button>
-                          {!address.isDefault && (
-                            <button type="button" className="acct-link-muted" onClick={() => onSetDefaultAddress?.(address.id)}>
-                              Set as default
+                        {addressesEditable && (
+                          <div className="acct-address-actions">
+                            <button
+                              type="button"
+                              className="acct-link-gold"
+                              disabled={busy || addressesFailed}
+                              onClick={() => openEditAddressForm(address)}
+                            >
+                              Edit
                             </button>
-                          )}
-                          <button type="button" className="acct-link-muted" onClick={() => setConfirmDeleteId(address.id)}>
-                            Remove
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  ))}
+                            {!address.isDefault && (
+                              <button
+                                type="button"
+                                className="acct-link-muted"
+                                disabled={busy || addressesFailed}
+                                aria-busy={(isSettingDefault && rowBusy) || undefined}
+                                onClick={() => { void onSetDefaultAddress?.(address.id) }}
+                              >
+                                {isSettingDefault && rowBusy ? 'Setting…' : 'Set as default'}
+                              </button>
+                            )}
+                            <button
+                              ref={node => {
+                                if (node) removeButtonRefs.current.set(address.id, node)
+                                else removeButtonRefs.current.delete(address.id)
+                              }}
+                              type="button"
+                              className="acct-link-muted"
+                              disabled={busy || addressesFailed}
+                              onClick={() => {
+                                onClearStatus?.()
+                                setConfirmDeleteId(address.id)
+                              }}
+                            >
+                              {isDeletingAddress && rowBusy ? 'Removing…' : 'Remove'}
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </section>
@@ -882,7 +1190,9 @@ export function AccountExperience(props: AccountExperienceProps) {
               <button
                 type="button"
                 className="acct-back-link"
+                disabled={isSavingAddress}
                 onClick={() => {
+                  onClearStatus?.()
                   setAddressMode('list')
                   setEditingAddressId(null)
                   setAddressErrors({})
@@ -901,13 +1211,19 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </p>
               )}
 
+              {statusMessage && (
+                <p className="acct-notice" role={statusRole} data-tone={statusTone}>
+                  {statusMessage}
+                </p>
+              )}
+
               {addressErrorCount > 0 && (
                 <p className="acct-notice" role="alert" data-tone="warning">
                   Please check {addressErrorCount === 1 ? 'the highlighted field' : `the ${addressErrorCount} highlighted fields`} below.
                 </p>
               )}
 
-              <form className="acct-form" noValidate aria-busy={busy} onSubmit={handleAddressSubmit}>
+              <form className="acct-form" noValidate aria-busy={isSavingAddress} onSubmit={event => { void handleAddressSubmit(event) }}>
                 <div className="acct-form-grid">
                   <div className="acct-field">
                     <label htmlFor="addr-recipient">Recipient name</label>
@@ -915,11 +1231,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                       id="addr-recipient"
                       type="text"
                       autoComplete="name"
+                      disabled={isSavingAddress}
                       value={addressDraft.recipientName}
                       aria-invalid={!!addressErrors.recipientName || undefined}
                       aria-describedby={addressErrors.recipientName ? 'addr-recipient-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, recipientName: event.currentTarget.value }))
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, recipientName: value }))
                         setAddressErrors(prev => ({ ...prev, recipientName: undefined }))
                       }}
                     />
@@ -931,7 +1249,7 @@ export function AccountExperience(props: AccountExperienceProps) {
                   </div>
 
                   <div className="acct-field">
-                    <label htmlFor="addr-mobile">Mobile number</label>
+                    <label htmlFor="addr-mobile">Delivery mobile number</label>
                     <div className="acct-phone-wrap" data-invalid={!!addressErrors.mobile || false}>
                       <span className="acct-phone-prefix">IN +91</span>
                       <input
@@ -941,11 +1259,14 @@ export function AccountExperience(props: AccountExperienceProps) {
                         autoComplete="tel-national"
                         placeholder="98765 43210"
                         maxLength={16}
+                        disabled={isSavingAddress}
                         value={formatNationalMobileDisplay(addressDraft.mobile)}
                         aria-invalid={!!addressErrors.mobile || undefined}
                         aria-describedby={addressErrors.mobile ? 'addr-mobile-err' : undefined}
                         onChange={event => {
-                          setAddressDraft(prev => ({ ...prev, mobile: event.currentTarget.value }))
+                          const raw = event.currentTarget.value
+                          const checked = validateMobileIdentity(raw)
+                          setAddressDraft(prev => ({ ...prev, mobile: checked.ok ? checked.nationalDigits : raw }))
                           setAddressErrors(prev => ({ ...prev, mobile: undefined }))
                         }}
                       />
@@ -966,11 +1287,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                       autoComplete="postal-code"
                       placeholder="400001"
                       maxLength={6}
+                      disabled={isSavingAddress}
                       value={addressDraft.pinCode}
                       aria-invalid={!!addressErrors.pinCode || undefined}
                       aria-describedby={addressErrors.pinCode ? 'addr-pin-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, pinCode: event.currentTarget.value.replace(/[^\d]/g, '').slice(0, 6) }))
+                        const value = event.currentTarget.value.replace(/[^\d]/g, '').slice(0, 6)
+                        setAddressDraft(prev => ({ ...prev, pinCode: value }))
                         setAddressErrors(prev => ({ ...prev, pinCode: undefined }))
                       }}
                     />
@@ -987,11 +1310,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                       id="addr-house"
                       type="text"
                       autoComplete="address-line1"
+                      disabled={isSavingAddress}
                       value={addressDraft.houseNumber}
                       aria-invalid={!!addressErrors.houseNumber || undefined}
                       aria-describedby={addressErrors.houseNumber ? 'addr-house-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, houseNumber: event.currentTarget.value }))
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, houseNumber: value }))
                         setAddressErrors(prev => ({ ...prev, houseNumber: undefined }))
                       }}
                     />
@@ -1008,11 +1333,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                       id="addr-street"
                       type="text"
                       autoComplete="address-line2"
+                      disabled={isSavingAddress}
                       value={addressDraft.street}
                       aria-invalid={!!addressErrors.street || undefined}
                       aria-describedby={addressErrors.street ? 'addr-street-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, street: event.currentTarget.value }))
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, street: value }))
                         setAddressErrors(prev => ({ ...prev, street: undefined }))
                       }}
                     />
@@ -1028,11 +1355,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                     <input
                       id="addr-locality"
                       type="text"
+                      disabled={isSavingAddress}
                       value={addressDraft.locality}
                       aria-invalid={!!addressErrors.locality || undefined}
                       aria-describedby={addressErrors.locality ? 'addr-locality-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, locality: event.currentTarget.value }))
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, locality: value }))
                         setAddressErrors(prev => ({ ...prev, locality: undefined }))
                       }}
                     />
@@ -1048,9 +1377,21 @@ export function AccountExperience(props: AccountExperienceProps) {
                     <input
                       id="addr-landmark"
                       type="text"
+                      disabled={isSavingAddress}
                       value={addressDraft.landmark}
-                      onChange={event => setAddressDraft(prev => ({ ...prev, landmark: event.currentTarget.value }))}
+                      aria-invalid={!!addressErrors.landmark || undefined}
+                      aria-describedby={addressErrors.landmark ? 'addr-landmark-err' : undefined}
+                      onChange={event => {
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, landmark: value }))
+                        setAddressErrors(prev => ({ ...prev, landmark: undefined }))
+                      }}
                     />
+                    {addressErrors.landmark && (
+                      <span id="addr-landmark-err" className="acct-field-error" role="alert">
+                        {addressErrors.landmark}
+                      </span>
+                    )}
                   </div>
 
                   <div className="acct-field">
@@ -1059,11 +1400,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                       id="addr-city"
                       type="text"
                       autoComplete="address-level2"
+                      disabled={isSavingAddress}
                       value={addressDraft.city}
                       aria-invalid={!!addressErrors.city || undefined}
                       aria-describedby={addressErrors.city ? 'addr-city-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, city: event.currentTarget.value }))
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, city: value }))
                         setAddressErrors(prev => ({ ...prev, city: undefined }))
                       }}
                     />
@@ -1079,11 +1422,13 @@ export function AccountExperience(props: AccountExperienceProps) {
                     <select
                       id="addr-state"
                       autoComplete="address-level1"
+                      disabled={isSavingAddress}
                       value={addressDraft.state}
                       aria-invalid={!!addressErrors.state || undefined}
                       aria-describedby={addressErrors.state ? 'addr-state-err' : undefined}
                       onChange={event => {
-                        setAddressDraft(prev => ({ ...prev, state: event.currentTarget.value }))
+                        const value = event.currentTarget.value
+                        setAddressDraft(prev => ({ ...prev, state: value }))
                         setAddressErrors(prev => ({ ...prev, state: undefined }))
                       }}
                     >
@@ -1101,26 +1446,53 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </div>
 
                 <div className="acct-default-row">
-                  <label className="acct-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={addressDraft.isDefault}
-                      onChange={event => setAddressDraft(prev => ({ ...prev, isDefault: event.currentTarget.checked }))}
-                    />
-                    <span>Use as my default delivery address</span>
-                  </label>
+                  {editingAddressId ? (
+                    <span className="acct-default-note">
+                      {editingAddress?.isDefault
+                        ? 'This is your default delivery address.'
+                        : 'Use “Set as default” from your address list to change your default.'}
+                    </span>
+                  ) : (
+                    <label className="acct-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={isFirstAddressCreate ? true : addressDraft.isDefault}
+                        disabled={isFirstAddressCreate || isSavingAddress}
+                        onChange={event => {
+                          const checked = event.currentTarget.checked
+                          setAddressDraft(prev => ({ ...prev, isDefault: checked }))
+                        }}
+                      />
+                      <span>
+                        {isFirstAddressCreate
+                          ? 'Your first address is set as default automatically'
+                          : 'Use as my default delivery address'}
+                      </span>
+                    </label>
+                  )}
                   <span className="acct-country-note">Country: India</span>
                 </div>
 
                 <div className="acct-form-actions">
-                  <button type="submit" className="acct-pill-primary" disabled={busy}>
-                    {busy ? 'Saving…' : editingAddressId ? 'Update address' : 'Save address'}
+                  <button
+                    type="submit"
+                    className="acct-pill-primary"
+                    disabled={busy || (!!editingAddressId && !hasAddressChanges)}
+                    aria-busy={isSavingAddress || undefined}
+                  >
+                    {isSavingAddress ? (
+                      <span className="acct-btn-inner">
+                        <span className="acct-spinner acct-spinner-dark" aria-hidden="true" />
+                        Saving…
+                      </span>
+                    ) : editingAddressId ? 'Update address' : 'Save address'}
                   </button>
                   <button
                     type="button"
                     className="acct-pill-ghost"
                     disabled={busy}
                     onClick={() => {
+                      onClearStatus?.()
                       setAddressMode('list')
                       setEditingAddressId(null)
                       setAddressErrors({})
@@ -1151,7 +1523,19 @@ export function AccountExperience(props: AccountExperienceProps) {
                 </p>
               )}
 
-              <div className="acct-security-list">
+              {profileFailed && (
+                <div className="acct-notice acct-notice-action" role="alert" data-tone="warning">
+                  <span>{profileError ?? 'Verification details are temporarily unavailable. Please try again shortly.'}</span>
+                  {onRetryProfile && (
+                    <button type="button" className="acct-pill-ghost" onClick={onRetryProfile}>
+                      Try again
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="acct-security-list" aria-busy={profileLoading || undefined}>
+                {profileLoading && <p className="acct-sr-only" role="status">Loading security details…</p>}
                 <div className="acct-security-row">
                   <div>
                     <span className="acct-index-label">Email address</span>
@@ -1160,13 +1544,17 @@ export function AccountExperience(props: AccountExperienceProps) {
                     </strong>
                     <p>
                       {customer.email
-                        ? verificationDescription(customer.emailVerification, 'email')
+                        ? profileLoading
+                          ? 'Checking verification status…'
+                          : verificationDescription(customer.emailVerification, 'email')
                         : 'Email addresses are optional for mobile-only accounts.'}
                     </p>
                   </div>
                   <div className="acct-security-meta">
                     {customer.email ? (
-                      <VerificationTag state={customer.emailVerification} channel="email" />
+                      profileLoading
+                        ? <span className="acct-skeleton acct-skeleton-tag" aria-hidden="true" />
+                        : <VerificationTag state={customer.emailVerification} channel="email" />
                     ) : (
                       <span className="acct-caption">Linking unavailable</span>
                     )}
@@ -1181,13 +1569,17 @@ export function AccountExperience(props: AccountExperienceProps) {
                     </strong>
                     <p>
                       {customer.maskedPhone
-                        ? verificationDescription(customer.phoneVerification, 'mobile')
+                        ? profileLoading
+                          ? 'Checking verification status…'
+                          : verificationDescription(customer.phoneVerification, 'mobile')
                         : 'Add and verify an Indian (+91) mobile number once OTP services launch.'}
                     </p>
                   </div>
                   <div className="acct-security-meta">
                     {customer.maskedPhone ? (
-                      <VerificationTag state={customer.phoneVerification} channel="mobile" />
+                      profileLoading
+                        ? <span className="acct-skeleton acct-skeleton-tag" aria-hidden="true" />
+                        : <VerificationTag state={customer.phoneVerification} channel="mobile" />
                     ) : (
                       <span className="acct-caption">Linking unavailable</span>
                     )}
@@ -1198,14 +1590,20 @@ export function AccountExperience(props: AccountExperienceProps) {
                   <div>
                     <span className="acct-index-label">Password</span>
                     <strong>
-                      {customer.hasPassword === true
-                        ? 'Password sign-in enabled'
-                        : customer.hasPassword === false
-                          ? 'No password set'
-                          : 'Password status unavailable'}
+                      {profileLoading ? (
+                        <span className="acct-skeleton acct-skeleton-inline" aria-hidden="true" />
+                      ) : customer.hasPassword === true ? (
+                        'Password sign-in enabled'
+                      ) : customer.hasPassword === false ? (
+                        'No password set'
+                      ) : (
+                        'Password status unavailable'
+                      )}
                     </strong>
                     <p>
-                      Password changes and recovery are not yet available inside the account portal.
+                      {customer.hasPassword === false
+                        ? 'No password is set on this account. Password creation and recovery are planned for a later release.'
+                        : 'Password changes and recovery are not yet available inside the account portal.'}
                     </p>
                   </div>
                   <div className="acct-security-meta">
@@ -1216,7 +1614,7 @@ export function AccountExperience(props: AccountExperienceProps) {
 
               <div className="acct-security-foot">
                 <button type="button" className="acct-pill-ghost" disabled={busy} onClick={onSignOut}>
-                  {busy ? 'Signing out…' : 'Sign out of this browser'}
+                  {isSigningOut ? 'Signing out…' : 'Sign out of this browser'}
                 </button>
               </div>
             </section>

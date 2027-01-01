@@ -10,9 +10,15 @@ import { createPortal } from 'react-dom'
 import { CustomerOverlay, type Overlay } from '../customerOverlay'
 import atrium from '../home/arrival-atrium.webp'
 import { useShopping } from '../shopping/useShopping'
+import { accountCustomerFromProfile, createAccountClient, MAX_SAVED_ADDRESSES } from './accountApi'
 import { AuthPanelContent } from './AuthPanelContent'
-import { AccountExperience } from './experience/AccountExperience'
-import { accountCustomerFromIdentity, type AccountSection } from './experience/accountModel'
+import { createCustomerAccountStore } from './customerAccountStore'
+import { AccountExperience, type AccountPendingAction } from './experience/AccountExperience'
+import {
+  accountCustomerFromIdentity,
+  customerInitial,
+  type AccountSection,
+} from './experience/accountModel'
 import './experience/accountExperience.css'
 import { createOtpClient, validateMobileIdentity, type AuthChannel, type AuthMode } from './otp'
 import { createOtpFlow } from './otpFlow'
@@ -22,6 +28,10 @@ import './account.css'
 
 const account = createSession(fetch)
 const otpClient = createOtpClient(fetch)
+const accountApi = createAccountClient(fetch)
+const accountStore = createCustomerAccountStore(accountApi, {
+  onUnauthorized: () => { void account.revalidate() },
+})
 const emptyOrders = [] as const
 const emptyAddresses = [] as const
 const notices = {
@@ -33,6 +43,7 @@ const notices = {
 export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }) {
   const open = useContext(CustomerOverlay) === 'account'
   const { state, customer, notice, pending, error } = useSyncExternalStore(account.subscribe, account.snapshot)
+  const accountState = useSyncExternalStore(accountStore.subscribe, accountStore.snapshot)
   const { guest } = useShopping()
   const [channel, setChannel] = useState<AuthChannel>('email')
   const [passwordMode, setPasswordMode] = useState(false)
@@ -59,12 +70,45 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   const [, tick] = useState(0)
   const timing = otp.timing()
   const mode: AuthMode = passwordMode ? 'password' : otpState.challenge ? 'otp-verify' : 'otp-entry'
-  const accountCustomer = customer ? accountCustomerFromIdentity(customer) : null
+  const activeCustomerId = customer?.id ?? null
+
+  // Guard every private read by the current authenticated customer ID so previous
+  // customer details can never render during an account switch or sign-out.
+  const matchesActiveCustomer = activeCustomerId !== null && accountState.customerId === activeCustomerId
+  const activeProfile = matchesActiveCustomer ? accountState.profile : null
+  const activeAddresses = matchesActiveCustomer ? accountState.addresses : emptyAddresses
+  const profileStatus = matchesActiveCustomer
+    ? (accountState.profileStatus === 'idle' && open ? 'loading' : accountState.profileStatus)
+    : (activeCustomerId ? 'loading' : 'idle')
+  const addressesStatus = matchesActiveCustomer
+    ? (accountState.addressesStatus === 'idle' && open ? 'loading' : accountState.addressesStatus)
+    : (activeCustomerId ? 'loading' : 'idle')
+  const profileError = matchesActiveCustomer ? accountState.profileError : undefined
+  const addressesError = matchesActiveCustomer ? accountState.addressesError : undefined
+  const pendingMutation = matchesActiveCustomer ? accountState.pendingMutation : null
+  const mutatingAddressId = matchesActiveCustomer ? accountState.mutatingAddressId : null
+  const accountFeedback = matchesActiveCustomer ? accountState.feedback : undefined
+
+  const accountCustomer = customer
+    ? (activeProfile ? accountCustomerFromProfile(activeProfile) : accountCustomerFromIdentity(customer))
+    : null
+  const triggerInitial = accountCustomer ? customerInitial(accountCustomer) : null
   const bagCount = guest.bag.reduce((total, line) => total + BigInt(line.quantity), 0n)
   const wishlistCount = guest.saved.length
-  const activeCustomerId = customer?.id ?? null
   const section: AccountSection = sectionState.forCustomer === activeCustomerId ? sectionState.section : 'overview'
   const setSection = (next: AccountSection) => setSectionState({ forCustomer: activeCustomerId, section: next })
+
+  const pendingAction: AccountPendingAction = pending === 'logout'
+    ? 'signout'
+    : pendingMutation
+
+  const sectionFeedback = accountFeedback && accountFeedback.scope === section
+    ? accountFeedback
+    : undefined
+  const experienceStatusMessage = error || sectionFeedback?.message
+  const experienceStatusTone: 'info' | 'warning' | 'success' = error
+    ? 'warning'
+    : (sectionFeedback?.tone ?? 'info')
 
   useEffect(() => {
     const check = () => { if (!document.hidden) void account.restore() }
@@ -97,6 +141,19 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
       otp.reset()
     }
   }, [otp])
+
+  useEffect(() => {
+    accountStore.bindCustomer(activeCustomerId)
+    if (open && activeCustomerId) {
+      accountStore.refreshForOpen()
+    } else {
+      accountStore.abortReads()
+    }
+  }, [open, activeCustomerId])
+
+  useEffect(() => {
+    return () => accountStore.dispose()
+  }, [])
 
   useEffect(() => {
     if (!open || !(timing.expiry || timing.resend || timing.verifyRetry)) return
@@ -133,6 +190,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   function resetFeedback() {
     setValidation('')
     otp.clearError()
+    accountStore.clearFeedback()
     if (error) account.clearFeedback()
   }
 
@@ -141,6 +199,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     const nextHandoff = handoff.current
     handoff.current = null
     otp.reset()
+    accountStore.abortReads()
     if (pending && pending !== 'otp') {
       setSectionState({ forCustomer: activeCustomerId, section: 'overview' })
     } else {
@@ -245,8 +304,8 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
           onOverlay('account')
         }}
       >
-        {customer?.email ? (
-          <span aria-hidden="true">{customer.email[0].toUpperCase()}</span>
+        {triggerInitial ? (
+          <span aria-hidden="true">{triggerInitial}</span>
         ) : (
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55" aria-hidden="true">
             <circle cx="12" cy="7.3" r="4.1" />
@@ -277,21 +336,61 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
               customer={accountCustomer}
               section={section}
               orders={emptyOrders}
-              addresses={emptyAddresses}
+              addresses={activeAddresses}
               shoppingSummary={{ bagCount, wishlistCount }}
               isModalDialog={false}
-              profileEditable={false}
+              profileEditable
+              profileStatus={profileStatus}
+              profileError={profileError}
               ordersAvailable={false}
-              addressesAvailable={false}
-              addressesEditable={false}
-              busy={!!pending}
-              statusMessage={error}
-              statusTone={error ? 'warning' : 'info'}
+              addressesAvailable
+              addressesEditable
+              addressesStatus={addressesStatus}
+              addressesError={addressesError}
+              addressesCountLimit={MAX_SAVED_ADDRESSES}
+              busy={!!pending || !!pendingMutation}
+              pendingAction={pendingAction}
+              mutatingAddressId={mutatingAddressId}
+              statusMessage={experienceStatusMessage}
+              statusTone={experienceStatusTone}
               onSectionChange={next => {
                 if (error) account.clearFeedback()
+                accountStore.clearFeedback()
                 setSection(next)
               }}
               onSelectOrder={() => {}}
+              onRetryProfile={() => {
+                accountStore.clearFeedback()
+                void accountStore.loadProfile(true)
+              }}
+              onRetryAddresses={() => {
+                accountStore.clearFeedback()
+                void accountStore.loadAddresses(true)
+              }}
+              onClearStatus={() => accountStore.clearFeedback()}
+              onSaveProfile={async draft => {
+                if (error) account.clearFeedback()
+                const outcome = await accountStore.saveProfile(draft)
+                return outcome.ok
+              }}
+              onSaveAddress={async (draft, editingId) => {
+                if (error) account.clearFeedback()
+                const outcome = editingId
+                  ? await accountStore.updateAddress(editingId, draft)
+                  : await accountStore.createAddress(draft)
+                // Return to list if removed elsewhere (404) so the customer sees the refreshed list.
+                return outcome.ok || (editingId !== null && outcome.code === 'not_found')
+              }}
+              onSetDefaultAddress={async id => {
+                if (error) account.clearFeedback()
+                const outcome = await accountStore.setDefaultAddress(id)
+                return outcome.ok
+              }}
+              onDeleteAddress={async id => {
+                if (error) account.clearFeedback()
+                const outcome = await accountStore.deleteAddress(id)
+                return outcome.ok || outcome.code === 'not_found'
+              }}
               onOpenBag={() => closePanel('bag')}
               onOpenWishlist={() => closePanel('saved')}
               onBrowseCatalogue={() => closePanel('catalogue')}

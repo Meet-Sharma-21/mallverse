@@ -47,6 +47,8 @@ export type AccountOrder = Readonly<{
   delivery: OrderAddressSummary
 }>
 
+export const MAX_SAVED_ADDRESSES = 20
+
 export type SavedAddress = Readonly<{
   id: string
   recipientName: string
@@ -61,6 +63,8 @@ export type SavedAddress = Readonly<{
   state: string
   country: 'India'
   isDefault: boolean
+  createdAt?: string
+  updatedAt?: string
 }>
 
 export type AddressDraft = Readonly<{
@@ -170,17 +174,25 @@ export const INDIAN_STATES: readonly string[] = [
   'Puducherry',
 ] as const
 
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
+// Preserve Indic joiners (ZWJ/ZWNJ) while rejecting control, surrogate,
+// line-break, and other format characters to match backend AccountInput rules.
+const invalidAccountChars = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]|(?![\u200C\u200D])\p{Cf}/u
+
+export function hasInvalidAccountChars(value: string): boolean {
+  return invalidAccountChars.test(value)
+}
+
+export function normalizeAccountText(value: string): string {
+  return value.normalize('NFC').replace(/^\p{Zs}+|\p{Zs}+$/gu, '')
+}
+
+export function unicodeLength(value: string): number {
+  return Array.from(value).length
 }
 
 export function cleanOptionalName(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
-  const trimmed = value.trim()
+  const trimmed = normalizeAccountText(value)
   return trimmed.length > 0 ? trimmed : null
 }
 
@@ -300,10 +312,15 @@ export function emptyAddressDraft(isFirst = false): AddressDraft {
   }
 }
 
+export function normalizeAddressMobileToNational(raw: string): string {
+  const checked = validateMobileIdentity(raw)
+  return checked.ok ? checked.nationalDigits : raw.trim()
+}
+
 export function draftFromAddress(address: SavedAddress): AddressDraft {
   return {
     recipientName: address.recipientName,
-    mobile: address.mobile,
+    mobile: normalizeAddressMobileToNational(address.mobile),
     pinCode: address.pinCode,
     houseNumber: address.houseNumber,
     street: address.street,
@@ -318,51 +335,72 @@ export function draftFromAddress(address: SavedAddress): AddressDraft {
 
 export function validateProfileDraft(draft: ProfileDraft): ProfileErrors {
   const errors: ProfileErrors = {}
-  const first = draft.firstName.trim()
-  const last = draft.lastName.trim()
-  if (first.length > 80 || hasControlChars(first)) {
+  if (hasInvalidAccountChars(draft.firstName)) {
+    errors.firstName = 'Enter a valid first name without line breaks or control characters.'
+  } else if (unicodeLength(normalizeAccountText(draft.firstName)) > 80) {
     errors.firstName = 'Enter a valid first name (up to 80 characters).'
   }
-  if (last.length > 80 || hasControlChars(last)) {
+  if (hasInvalidAccountChars(draft.lastName)) {
+    errors.lastName = 'Enter a valid last name without line breaks or control characters.'
+  } else if (unicodeLength(normalizeAccountText(draft.lastName)) > 80) {
     errors.lastName = 'Enter a valid last name (up to 80 characters).'
   }
   return errors
 }
 
+function validateTextField(raw: string, limit: number, messages: { required: string; invalid: string }): string | undefined {
+  if (hasInvalidAccountChars(raw)) return messages.invalid
+  const clean = normalizeAccountText(raw)
+  if (!clean) return messages.required
+  if (unicodeLength(clean) > limit) return messages.invalid
+  return undefined
+}
+
 export function validateIndianAddress(draft: AddressDraft): AddressErrors {
   const errors: AddressErrors = {}
-  const recipient = draft.recipientName.trim()
-  const pin = draft.pinCode.trim()
-  const house = draft.houseNumber.trim()
-  const street = draft.street.trim()
-  const locality = draft.locality.trim()
-  const landmark = draft.landmark.trim()
-  const city = draft.city.trim()
-  const state = draft.state.trim()
 
-  if (!recipient) errors.recipientName = 'Enter the recipient’s name.'
-  else if (recipient.length > 100 || hasControlChars(recipient)) errors.recipientName = 'Enter a valid recipient name.'
+  const recipientErr = validateTextField(draft.recipientName, 100, {
+    required: 'Enter the recipient’s name.',
+    invalid: 'Enter a valid recipient name (up to 100 characters).',
+  })
+  if (recipientErr) errors.recipientName = recipientErr
 
   const phoneCheck = validateMobileIdentity(draft.mobile)
   if (!phoneCheck.ok) errors.mobile = phoneCheck.message
 
+  const pin = normalizeAccountText(draft.pinCode)
   if (!pin) errors.pinCode = 'Enter a 6-digit PIN code.'
   else if (!/^[1-9]\d{5}$/.test(pin)) errors.pinCode = 'Enter a valid 6-digit Indian PIN code.'
 
-  if (!house) errors.houseNumber = 'Enter the house, flat, or apartment number.'
-  else if (house.length > 120 || hasControlChars(house)) errors.houseNumber = 'Enter a valid house or flat number.'
+  const houseErr = validateTextField(draft.houseNumber, 120, {
+    required: 'Enter the house, flat, or apartment number.',
+    invalid: 'Enter a valid house or flat number (up to 120 characters).',
+  })
+  if (houseErr) errors.houseNumber = houseErr
 
-  if (!street) errors.street = 'Enter the building or street name.'
-  else if (street.length > 160 || hasControlChars(street)) errors.street = 'Enter a valid building or street name.'
+  const streetErr = validateTextField(draft.street, 160, {
+    required: 'Enter the building or street name.',
+    invalid: 'Enter a valid building or street name (up to 160 characters).',
+  })
+  if (streetErr) errors.street = streetErr
 
-  if (!locality) errors.locality = 'Enter the locality or area.'
-  else if (locality.length > 120 || hasControlChars(locality)) errors.locality = 'Enter a valid locality or area.'
+  const localityErr = validateTextField(draft.locality, 120, {
+    required: 'Enter the locality or area.',
+    invalid: 'Enter a valid locality or area (up to 120 characters).',
+  })
+  if (localityErr) errors.locality = localityErr
 
-  if (landmark.length > 120 || hasControlChars(landmark)) errors.landmark = 'Enter a shorter landmark (up to 120 characters).'
+  if (hasInvalidAccountChars(draft.landmark) || unicodeLength(normalizeAccountText(draft.landmark)) > 120) {
+    errors.landmark = 'Enter a shorter landmark (up to 120 characters).'
+  }
 
-  if (!city) errors.city = 'Enter the city or town.'
-  else if (city.length > 100 || hasControlChars(city)) errors.city = 'Enter a valid city or town.'
+  const cityErr = validateTextField(draft.city, 100, {
+    required: 'Enter the city or town.',
+    invalid: 'Enter a valid city or town (up to 100 characters).',
+  })
+  if (cityErr) errors.city = cityErr
 
+  const state = normalizeAccountText(draft.state)
   if (!state || !INDIAN_STATES.includes(state)) errors.state = 'Select a state or union territory.'
 
   return errors

@@ -61,3 +61,47 @@ test('a stale tab cannot send a login to a switched target, while matching reque
   assert.equal(matching.bypass, undefined)
   assert.deepEqual(matching.req.headers, { origin: 'http://localhost:5173', 'x-mallverse-csrf': '1' })
 })
+
+test('scoped session cookies forward to account endpoints only and block traversal or unrelated paths', () => {
+  const addressId = '51f5fae7-63c1-4fc0-a8c9-151418c3f2e1'
+  const accountPaths = [
+    '/api/v1/account/profile',
+    '/api/v1/account/addresses',
+    `/api/v1/account/addresses/${addressId}`,
+    `/api/v1/account/addresses/${addressId}/default`,
+    '/api/v1/account/profile?check=1',
+  ]
+  const blockedPaths = [
+    '/api/v1/malls',
+    '/api/v1/health/ready',
+    '/api/v1/account',
+    '/api/v1/account/',
+    '/api/v1/account-extra/profile',
+    '/api/v1/auth-extra/me',
+    '/api/v1/account/../malls',
+    '/api/v1/account/%2e%2e/malls',
+    '/api/v1/account/addresses//default',
+    '/api/v1/account\\profile',
+  ]
+
+  for (const name of ['mallverse_session', '__Host-mallverse_session']) {
+    const [laravelCookie] = receive(current, name + '=laravel-sess')
+    const [fastapiCookie] = receive(rollback, name + '=fastapi-sess')
+    const jar = [laravelCookie, fastapiCookie, name + '=legacy', 'unrelated=drop'].join('; ')
+
+    for (const path of accountPaths) {
+      assert.equal(forward(current, jar, current.scope, path).req.headers.cookie, name + '=laravel-sess', path)
+      assert.equal(forward(rollback, jar, rollback.scope, path).req.headers.cookie, name + '=fastapi-sess', path)
+      assert.equal(forward(current, fastapiCookie, current.scope, path).req.headers.cookie, undefined, path)
+      assert.equal(forward(current, laravelCookie + '; ' + laravelCookie, current.scope, path).req.headers.cookie, undefined, path)
+      const stale = forward(current, jar, rollback.scope, path)
+      assert.equal(stale.bypass, false, path)
+      assert.equal(stale.res.getHeader('X-MallVerse-Reload'), '1', path)
+      assert.equal(stale.res.getHeader('Cache-Control'), 'no-store', path)
+    }
+
+    for (const path of blockedPaths) {
+      assert.equal(forward(current, jar, current.scope, path).req.headers.cookie, undefined, path)
+    }
+  }
+})
