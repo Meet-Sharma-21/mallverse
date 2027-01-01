@@ -10,19 +10,14 @@ import { createPortal } from 'react-dom'
 import { CustomerOverlay, type Overlay } from '../customerOverlay'
 import atrium from '../home/arrival-atrium.webp'
 import { AuthPanelContent } from './AuthPanelContent'
-import {
-  EMAIL_OTP_UNAVAILABLE_MESSAGE,
-  MOBILE_OTP_UNAVAILABLE_MESSAGE,
-  validateEmailIdentity,
-  validateMobileIdentity,
-  type AuthChannel,
-  type AuthMode,
-} from './otp'
+import { createOtpClient, validateMobileIdentity, type AuthChannel, type AuthMode } from './otp'
+import { createOtpFlow } from './otpFlow'
 import { registrationPassword } from './password'
 import { createSession } from './session'
 import './account.css'
 
 const account = createSession(fetch)
+const otpClient = createOtpClient(fetch)
 const notices = {
   expired: 'Your session ended. Sign in again to continue.',
   registered: 'Registration request received. Sign in with your email and password.',
@@ -33,21 +28,35 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   const open = useContext(CustomerOverlay) === 'account'
   const { state, customer, notice, pending, error } = useSyncExternalStore(account.subscribe, account.snapshot)
   const [channel, setChannel] = useState<AuthChannel>('email')
-  const [mode, setMode] = useState<AuthMode>('otp-entry')
+  const [passwordMode, setPasswordMode] = useState(false)
   const [register, setRegister] = useState(false)
   const [email, setEmail] = useState('')
   const [mobileInput, setMobileInput] = useState('')
   const [validation, setValidation] = useState('')
-  const [localNotice, setLocalNotice] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDialogElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const broadcast = useRef<BroadcastChannel | null>(null)
   const pointer = useRef(false)
+  const closing = useRef(false)
+  const [otp] = useState(() => createOtpFlow({
+    requestCode: otpClient.requestCode,
+    verifyCode: payload => account.verifyOtp(() => otpClient.verifyCode(payload), payload.signal),
+  }))
+  const otpState = useSyncExternalStore(otp.subscribe, otp.snapshot)
+  const [, tick] = useState(0)
+  const timing = otp.timing()
+  const mode: AuthMode = passwordMode ? 'password' : otpState.challenge ? 'otp-verify' : 'otp-entry'
 
   useEffect(() => {
     const check = () => { if (!document.hidden) void account.restore() }
-    const close = () => panel.current?.close()
+    const close = () => {
+      otp.reset()
+      if (panel.current?.open) {
+        closing.current = true
+        panel.current.close()
+      }
+    }
     check()
     window.addEventListener('hashchange', close)
     window.addEventListener('online', check)
@@ -67,8 +76,19 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
       document.removeEventListener('visibilitychange', check)
       broadcast.current?.close()
       broadcast.current = null
+      otp.reset()
     }
-  }, [])
+  }, [otp])
+
+  useEffect(() => {
+    if (!open || !(timing.expiry || timing.resend || timing.verifyRetry)) return
+    const timer = window.setTimeout(() => tick(value => value + 1), 250)
+    return () => window.clearTimeout(timer)
+  })
+
+  useEffect(() => {
+    if (customer && otp.snapshot().pending !== 'verify') otp.reset()
+  }, [customer, otp])
 
   useEffect(() => {
     if (!customer) return
@@ -79,26 +99,37 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   }, [customer])
 
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open) {
+      if (panel.current?.open) {
+        otp.reset()
+        closing.current = true
+        panel.current.close()
+      }
+      return
+    }
+    if (closing.current) return
     if (!panel.current?.open) panel.current?.showModal()
     title.current?.focus({ preventScroll: true })
-  }, [open, state, notice])
+  }, [open, state, notice, mode, otpState.challenge?.challengeId, otp])
 
   function resetFeedback() {
     setValidation('')
-    setLocalNotice('')
+    otp.clearError()
     if (error) account.clearFeedback()
   }
 
   function dismiss() {
-    onOverlay(null)
-    if (!pending) {
+    closing.current = false
+    if (open) onOverlay(null)
+    otp.reset()
+    if (!pending || pending === 'otp') {
       setRegister(false)
       setChannel('email')
-      setMode('otp-entry')
+      setPasswordMode(false)
     }
     setValidation('')
-    setLocalNotice('')
+    setEmail('')
+    setMobileInput('')
     account.clearFeedback()
     trigger.current?.focus({ preventScroll: true })
     if (pointer.current && document.querySelector('.mall-view[data-inspection="walking"]')) {
@@ -108,27 +139,17 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     }
   }
 
-  function handleRequestOtp() {
-    setValidation('')
-    setLocalNotice('')
-    if (error) account.clearFeedback()
-    if (channel === 'email') {
-      const checked = validateEmailIdentity(email)
-      if (!checked.ok) {
-        setValidation(checked.message)
-        return
-      }
-      // OTP backend endpoints are not connected in this phase.
-      // Never make requests to unimplemented routes or pretend a code was sent.
-      setLocalNotice(EMAIL_OTP_UNAVAILABLE_MESSAGE)
-      return
-    }
-    const checked = validateMobileIdentity(mobileInput)
-    if (!checked.ok) {
-      setValidation(checked.message)
-      return
-    }
-    setLocalNotice(MOBILE_OTP_UNAVAILABLE_MESSAGE)
+  function changeMode(next: AuthMode) {
+    resetFeedback()
+    otp.reset()
+    setPasswordMode(next === 'password')
+  }
+
+  function closePanel() {
+    if (!panel.current?.open) return
+    closing.current = true
+    otp.reset()
+    panel.current.close()
   }
 
   async function handlePasswordSubmit(submittedEmail: string, submittedPassword: string) {
@@ -141,7 +162,6 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
       return
     }
     setValidation('')
-    setLocalNotice('')
     const changed = await account.submit(register ? 'register' : 'login', {
       email: submittedEmail.trim(),
       password: submittedPassword,
@@ -149,7 +169,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     if (changed) broadcast.current?.postMessage('refresh')
     if (account.snapshot().notice === 'registered') {
       setRegister(false)
-      setMode('password')
+      setPasswordMode(true)
     }
   }
 
@@ -159,20 +179,21 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
       ? 'Session unavailable'
       : state === 'checking'
         ? 'Checking session…'
-        : mode === 'password'
-          ? register ? 'Create an account' : 'Welcome back'
-          : channel === 'mobile'
-            ? 'Sign in by mobile'
-            : 'Welcome back'
+        : mode === 'otp-verify'
+          ? 'Enter your code'
+          : mode === 'password'
+            ? register ? 'Create an account' : 'Welcome back'
+            : channel === 'mobile'
+              ? 'Sign in by mobile'
+              : 'Welcome back'
 
   const kicker = customer
     ? 'Signed in'
-    : mode === 'password' && register
-      ? 'Registration'
-      : 'Customer account'
-
-  const activeNotice = localNotice || (notice ? notices[notice] : undefined)
-  const activeNoticeTone = localNotice ? 'warning' : 'info'
+    : mode === 'otp-verify'
+      ? 'Verification code'
+      : mode === 'password' && register
+        ? 'Registration'
+        : 'Customer account'
 
   return (
     <>
@@ -186,10 +207,11 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
         onClick={event => {
           pointer.current = event.detail > 0
           if (state !== 'guest') void account.restore()
-          if (!pending) {
+          if (!pending || pending === 'otp') {
+            otp.reset()
             setRegister(false)
             setChannel('email')
-            setMode('otp-entry')
+            setPasswordMode(false)
           }
           onOverlay('account')
         }}
@@ -210,8 +232,12 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
           className="account-panel"
           aria-labelledby="account-title"
           onClose={dismiss}
+          onCancel={event => {
+            event.preventDefault()
+            closePanel()
+          }}
           onKeyDown={event => event.stopPropagation()}
-          onClick={event => { if (event.target === panel.current) panel.current.close() }}
+          onClick={event => { if (event.target === panel.current) closePanel() }}
         >
           {open && (
             <div className="account-spread">
@@ -225,7 +251,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
                 type="button"
                 className="account-close"
                 aria-label="Close account"
-                onClick={() => panel.current?.close()}
+                onClick={closePanel}
               >
                 ×
               </button>
@@ -238,43 +264,55 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
                 register={register}
                 email={email}
                 mobileInput={mobileInput}
-                otpCode=""
-                challenge={null}
-                expiresRemainingSeconds={0}
-                resendRemainingSeconds={0}
-                expired={false}
+                otpCode={otpState.code}
+                challenge={otpState.challenge}
+                expiresRemainingSeconds={timing.expiry}
+                resendRemainingSeconds={timing.resend}
+                sendRetrySeconds={timing.sendRetry}
+                verifyRetrySeconds={timing.verifyRetry}
+                expired={timing.expired}
                 exhausted={false}
-                busy={!!pending}
-                error={validation || error}
-                notice={activeNotice}
-                noticeTone={activeNoticeTone}
+                busy={!!pending || !!otpState.pending}
+                busyLabel={otpState.pending === 'resend' ? 'Sending a new code…' : undefined}
+                allowOtpEdits={!pending || pending === 'otp'}
+                showVerificationLabels={false}
+                error={validation || otpState.error || error}
+                notice={notice ? notices[notice] : undefined}
                 unavailableSession={state === 'unavailable'}
                 checkingSession={state === 'checking'}
                 customer={customer}
                 onChannelChange={next => {
-                  resetFeedback()
+                  if (next === channel && !passwordMode) return
+                  changeMode('otp-entry')
                   setChannel(next)
                   setRegister(false)
-                  setMode('otp-entry')
                 }}
-                onModeChange={next => {
-                  resetFeedback()
-                  setMode(next)
-                }}
+                onModeChange={changeMode}
                 onRegisterToggle={next => {
                   resetFeedback()
                   setRegister(next)
                 }}
-                onEmailChange={setEmail}
-                onMobileChange={setMobileInput}
-                onOtpCodeChange={() => {}}
-                onRequestOtp={handleRequestOtp}
-                onVerifyOtp={() => {}}
-                onResendOtp={() => {}}
-                onChangeDestination={() => {
-                  resetFeedback()
-                  setMode('otp-entry')
+                onEmailChange={value => {
+                  if (value !== email) otp.reset()
+                  setEmail(value)
                 }}
+                onMobileChange={value => {
+                  if (value !== mobileInput) otp.reset()
+                  const checked = validateMobileIdentity(value)
+                  setMobileInput(checked.ok ? checked.nationalDigits : value)
+                }}
+                onOtpCodeChange={otp.setCode}
+                onRequestOtp={() => {
+                  resetFeedback()
+                  void otp.request(channel, channel === 'email' ? email : mobileInput)
+                }}
+                onVerifyOtp={() => {
+                  void otp.verify().then(changed => {
+                    if (changed) broadcast.current?.postMessage('refresh')
+                  })
+                }}
+                onResendOtp={() => { void otp.resend() }}
+                onChangeDestination={() => changeMode('otp-entry')}
                 onPasswordSubmit={(submittedEmail, submittedPassword) => {
                   void handlePasswordSubmit(submittedEmail, submittedPassword)
                 }}

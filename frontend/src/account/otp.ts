@@ -31,10 +31,6 @@ export const DEFAULT_OTP_EXPIRY_SECONDS = 300
 export const DEFAULT_RESEND_AFTER_SECONDS = 30
 export const OTP_UNAVAILABLE_MESSAGE =
   'One-time code sign-in is not available right now. Please try again later.'
-export const EMAIL_OTP_UNAVAILABLE_MESSAGE =
-  'One-time code sign-in is not available yet. Continue with your password below.'
-export const MOBILE_OTP_UNAVAILABLE_MESSAGE =
-  'Mobile one-time code sign-in is not available yet. Please sign in with email and password.'
 
 export type OtpCustomer = Readonly<{
   id: string
@@ -256,7 +252,7 @@ export type OtpService = Readonly<{
   verifyCode: (payload: OtpVerifyPayload) => Promise<OtpVerifyResult>
 }>
 
-function mergeSignal(external?: AbortSignal, timeoutMs = 10000) {
+export function mergeSignal(external?: AbortSignal, timeoutMs = 10000) {
   const controller = new AbortController()
   const onAbort = () => controller.abort(external?.reason)
   if (external?.aborted) controller.abort(external.reason)
@@ -271,8 +267,6 @@ function mergeSignal(external?: AbortSignal, timeoutMs = 10000) {
   }
 }
 
-// Planned service boundary matching docs/otp-foundation.md.
-// Not activated in the live Account component until backend OTP endpoints exist.
 export function createOtpClient(fetcher: typeof fetch): OtpService {
   return {
     async requestCode(payload): Promise<OtpRequestResult> {

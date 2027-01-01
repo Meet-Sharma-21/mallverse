@@ -103,7 +103,7 @@ test('countdown formatting and Retry-After parsing', () => {
   assert.ok(parsedDate !== undefined && parsedDate > 0 && parsedDate <= 20)
 })
 
-test('planned OTP client matches docs/otp-foundation.md contract', async () => {
+test('OTP client matches docs/otp-foundation.md contract', async () => {
   const challengeId = '11111111-2222-4333-8444-555555555555'
   const calls: [string, RequestInit][] = []
   const replies = [
@@ -163,7 +163,7 @@ test('planned OTP client matches docs/otp-foundation.md contract', async () => {
   }
 })
 
-test('planned OTP client maps 401, 422, 429, 503 and cancelled requests safely', async () => {
+test('OTP client maps 401, 422, 429, 503 and cancelled requests safely', async () => {
   const challengeId = '11111111-2222-4333-8444-555555555555'
   const statusClient = (status: number, headers?: Record<string, string>) =>
     createOtpClient(async () => new Response(JSON.stringify({ detail: 'secret-provider-info' }), { status, headers }))
@@ -250,9 +250,10 @@ test('authentication UI preserves email default, separate channels, preview isol
   const previewDataSrc = readSrc('src/account/authPreviewData.ts')
   const cssSrc = readSrc('src/account/account.css')
 
-  // Email selected by default and live Account never calls unimplemented OTP endpoints or imports preview code.
+  // Email remains the default and the live Account uses the shared API client without preview code.
   assert.match(accountSrc, /useState<AuthChannel>\('email'\)/)
-  assert.doesNotMatch(accountSrc, /authPreview|createOtpClient|\/api\/v1\/auth\/otp/)
+  assert.match(accountSrc, /createOtpClient\(fetch\)/)
+  assert.doesNotMatch(accountSrc, /authPreview|\/api\/v1\/auth\/otp|OTP_UNAVAILABLE_MESSAGE/)
   assert.doesNotMatch(accountSrc, /customer\.email\[0\]\.toUpperCase\(\)(?!\s*\})/) // guarded by customer?.email
 
   // Separate Email and Mobile Number tab controls with ARIA tabs semantics.

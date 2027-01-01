@@ -1,4 +1,4 @@
-import { isValidMaskedPhone } from './otp.ts'
+import { isValidMaskedPhone, mergeSignal, type OtpVerifyResult } from './otp.ts'
 import { requestApi } from '../api/transport.ts'
 
 export type Identity = Readonly<{
@@ -11,7 +11,7 @@ type Action = 'login' | 'register' | 'logout'
 type Session = Readonly<{
   customer: Identity | null
   state: 'checking' | 'guest' | 'authenticated' | 'unavailable'
-  pending?: Action
+  pending?: Action | 'otp'
   notice?: 'expired' | 'registered' | 'signed-out'
   error?: string
 }>
@@ -38,16 +38,15 @@ function parseIdentity(payload: unknown): Identity | null {
 }
 
 // Auth never enters the catalogue cache. The browser alone manages the cookie.
-async function request(fetcher: typeof fetch, route: Action | 'me', credentials?: Credentials): Promise<Result> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10000)
+async function request(fetcher: typeof fetch, route: Action | 'me', credentials?: Credentials, signal?: AbortSignal): Promise<Result> {
+  const merged = mergeSignal(signal)
   try {
     const response = await requestApi(fetcher, '/api/v1/auth/' + route, {
       method: route === 'me' ? 'GET' : 'POST',
       credentials: 'include',
       redirect: 'error',
       cache: 'no-store',
-      signal: controller.signal,
+      signal: merged.signal,
       headers: {
         Accept: 'application/json, application/problem+json',
         ...(route === 'me' ? {} : { 'X-MallVerse-CSRF': '1' }),
@@ -66,7 +65,7 @@ async function request(fetcher: typeof fetch, route: Action | 'me', credentials?
   } catch {
     return { status: 0 }
   } finally {
-    clearTimeout(timer)
+    merged.cleanup()
   }
 }
 
@@ -123,13 +122,35 @@ export function createSession(fetcher: typeof fetch) {
     return read
   }
 
-  async function submit(action: Action, credentials?: Credentials) {
-    if (snapshot.pending) return false
+  function begin(action: NonNullable<Session['pending']>) {
+    if (snapshot.pending) return
     // A delayed restore must never undo sign-in or resurrect a signed-out identity.
     revision++
     read = undefined
     const previous = snapshot
     publish({ ...previous, pending: action, error: undefined, notice: undefined })
+    return previous
+  }
+
+  async function confirmSignIn(id: string, signal?: AbortSignal) {
+    const confirmed = await request(fetcher, 'me', undefined, signal)
+    if (signal?.aborted) return false
+    if (confirmed.customer?.id === id) {
+      wasSignedIn = true
+      publish({ state: 'authenticated', customer: confirmed.customer })
+      return true
+    }
+    if (confirmed.status === 401) {
+      publish({ state: 'guest', customer: null, error: 'Your session couldn’t start. Allow cookies for this site and try again.' })
+    } else {
+      publish({ state: 'unavailable', customer: null, error: unavailable })
+    }
+    return false
+  }
+
+  async function submit(action: Action, credentials?: Credentials) {
+    const previous = begin(action)
+    if (!previous) return false
     const result = await request(fetcher, action, credentials)
     if (action === 'register' && result.status === 204) {
       publish({ state: 'guest', customer: null, notice: 'registered' })
@@ -141,21 +162,28 @@ export function createSession(fetcher: typeof fetch) {
       return true
     }
     if (action === 'login' && result.customer) {
-      const confirmed = await request(fetcher, 'me')
-      if (confirmed.customer?.id === result.customer.id) {
-        wasSignedIn = true
-        publish({ state: 'authenticated', customer: confirmed.customer })
-        return true
-      }
-      if (confirmed.status === 401) {
-        publish({ state: 'guest', customer: null, error: 'Your session couldn’t start. Allow cookies for this site and try again.' })
-      } else {
-        publish({ state: 'unavailable', customer: null, error: unavailable })
-      }
-      return false
+      return confirmSignIn(result.customer.id)
     }
     publish({ ...previous, notice: undefined, error: failure(result, action) })
     return false
+  }
+
+  async function verifyOtp(verify: () => Promise<OtpVerifyResult>, signal?: AbortSignal) {
+    if (signal?.aborted) return
+    const previous = begin('otp')
+    if (!previous) return
+    let uncertain = false
+    try {
+      const result = await verify()
+      if (signal?.aborted) return
+      if (result.ok) await confirmSignIn(result.customer.id, signal)
+      else uncertain = result.status === 0
+      return signal?.aborted ? undefined : result
+    } finally {
+      if (snapshot.pending === 'otp') publish({ ...previous, error: undefined, notice: undefined })
+      // Cancellation or a lost response can still leave a cookie in the browser.
+      if (signal?.aborted || uncertain) void restore()
+    }
   }
 
   return {
@@ -177,6 +205,7 @@ export function createSession(fetcher: typeof fetch) {
       return restore()
     },
     submit,
+    verifyOtp,
     clearFeedback() {
       if (!snapshot.pending && snapshot.state !== 'unavailable') publish({ ...snapshot, error: undefined, notice: undefined })
     },

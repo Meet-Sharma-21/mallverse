@@ -38,10 +38,14 @@ export type AuthViewProps = {
   challenge: OtpChallenge | null
   expiresRemainingSeconds: number
   resendRemainingSeconds: number
+  sendRetrySeconds?: number
+  verifyRetrySeconds?: number
   expired: boolean
   exhausted: boolean
   busy: boolean
   busyLabel?: string
+  allowOtpEdits?: boolean
+  showVerificationLabels?: boolean
   error?: string
   notice?: string
   noticeTone?: AuthNoticeTone
@@ -127,10 +131,14 @@ export function AuthPanelContent(props: AuthViewProps) {
     challenge,
     expiresRemainingSeconds,
     resendRemainingSeconds,
+    sendRetrySeconds = 0,
+    verifyRetrySeconds = 0,
     expired,
     exhausted,
     busy,
     busyLabel,
+    allowOtpEdits,
+    showVerificationLabels = true,
     error,
     notice,
     noticeTone = 'info',
@@ -198,13 +206,13 @@ export function AuthPanelContent(props: AuthViewProps) {
 
   function handleOtpEntrySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || sendRetrySeconds > 0) return
     onRequestOtp()
   }
 
   function handleVerifySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || expired || exhausted) return
+    if (busy || expired || exhausted || verifyRetrySeconds > 0) return
     onVerifyOtp()
   }
 
@@ -217,7 +225,9 @@ export function AuthPanelContent(props: AuthViewProps) {
   }
 
   const resendLocked = busy || resendRemainingSeconds > 0
-  const verifyDisabled = busy || expired || exhausted || otpCode.length !== 6
+  const verifyDisabled = busy || expired || exhausted || otpCode.length !== 6 || verifyRetrySeconds > 0
+  const editsLocked = busy && !allowOtpEdits
+  const tabsLocked = busy && (mode === 'password' || !allowOtpEdits)
   const mobileDisplay = formatNationalMobileDisplay(mobileInput, DEFAULT_COUNTRY)
 
   return (
@@ -241,7 +251,7 @@ export function AuthPanelContent(props: AuthViewProps) {
             aria-selected={channel === 'email'}
             aria-controls="auth-panel-email"
             tabIndex={channel === 'email' ? 0 : -1}
-            disabled={busy}
+            disabled={tabsLocked}
             onClick={() => onChannelChange('email')}
             onKeyDown={event => handleTabKeyDown(event, 'email')}
           >
@@ -256,7 +266,7 @@ export function AuthPanelContent(props: AuthViewProps) {
             aria-selected={channel === 'mobile'}
             aria-controls="auth-panel-mobile"
             tabIndex={channel === 'mobile' ? 0 : -1}
-            disabled={busy}
+            disabled={tabsLocked}
             onClick={() => onChannelChange('mobile')}
             onKeyDown={event => handleTabKeyDown(event, 'mobile')}
           >
@@ -286,14 +296,14 @@ export function AuthPanelContent(props: AuthViewProps) {
                 <div className="account-identity-row">
                   <span>Email address</span>
                   <strong>{customer.email}</strong>
-                  <small>Email unverified</small>
+                  {showVerificationLabels && <small>Email unverified</small>}
                 </div>
               )}
               {customer.maskedPhone && (
                 <div className="account-identity-row">
                   <span>Mobile number</span>
                   <strong className="account-tabular">{customer.maskedPhone}</strong>
-                  <small>Verified mobile number</small>
+                  {showVerificationLabels && <small>Verified mobile number</small>}
                 </div>
               )}
             </div>
@@ -349,7 +359,7 @@ export function AuthPanelContent(props: AuthViewProps) {
               <button
                 type="button"
                 className="otp-change-btn"
-                disabled={busy}
+                disabled={editsLocked}
                 onClick={onChangeDestination}
               >
                 {challenge.channel === 'email' ? 'Change email' : 'Change mobile number'}
@@ -389,6 +399,10 @@ export function AuthPanelContent(props: AuthViewProps) {
                     : 'Resend code'}
                 </button>
               </div>
+              <span className="auth-sr-only" role="status">
+                {expired ? 'Code expired.' : ''}
+                {resendRemainingSeconds === 0 && !busy ? ' You can request a new code.' : ''}
+              </span>
             </div>
 
             <button
@@ -402,7 +416,7 @@ export function AuthPanelContent(props: AuthViewProps) {
                   <span>{busyLabel ?? 'Verifying…'}</span>
                 </span>
               ) : (
-                'Verify & Continue'
+                verifyRetrySeconds > 0 ? `Try again in ${formatCountdown(verifyRetrySeconds)}` : 'Verify & Continue'
               )}
             </button>
 
@@ -412,7 +426,7 @@ export function AuthPanelContent(props: AuthViewProps) {
                 <button
                   type="button"
                   className="auth-inline-link"
-                  disabled={busy}
+                  disabled={editsLocked}
                   onClick={() => {
                     onEdit?.()
                     onRegisterToggle(false)
@@ -450,7 +464,7 @@ export function AuthPanelContent(props: AuthViewProps) {
                 autoComplete="tel-national"
                 placeholder={DEFAULT_COUNTRY.placeholder}
                 maxLength={16}
-                readOnly={busy}
+                readOnly={editsLocked}
                 value={mobileDisplay}
                 onChange={event => {
                   onEdit?.()
@@ -461,14 +475,14 @@ export function AuthPanelContent(props: AuthViewProps) {
             <p className="auth-field-hint">
               India ({DEFAULT_COUNTRY.dialCode}) supported. We’ll send a 6-digit one-time code.
             </p>
-            <button type="submit" className="account-primary" disabled={busy}>
+            <button type="submit" className="account-primary" disabled={busy || sendRetrySeconds > 0}>
               {busy ? (
                 <span className="auth-btn-content">
                   <span className="auth-spinner auth-spinner-dark" aria-hidden="true" />
                   <span>{busyLabel ?? 'Sending code…'}</span>
                 </span>
               ) : (
-                'Send OTP'
+                sendRetrySeconds > 0 ? `Try again in ${formatCountdown(sendRetrySeconds)}` : 'Send OTP'
               )}
             </button>
           </form>
@@ -492,7 +506,7 @@ export function AuthPanelContent(props: AuthViewProps) {
               autoComplete="email"
               placeholder="name@example.com"
               maxLength={320}
-              readOnly={busy}
+              readOnly={editsLocked}
               autoCapitalize="none"
               spellCheck={false}
               value={email}
@@ -501,14 +515,14 @@ export function AuthPanelContent(props: AuthViewProps) {
                 onEmailChange(event.currentTarget.value)
               }}
             />
-            <button type="submit" className="account-primary" disabled={busy}>
+            <button type="submit" className="account-primary" disabled={busy || sendRetrySeconds > 0}>
               {busy ? (
                 <span className="auth-btn-content">
                   <span className="auth-spinner auth-spinner-dark" aria-hidden="true" />
                   <span>{busyLabel ?? 'Sending code…'}</span>
                 </span>
               ) : (
-                'Send OTP'
+                sendRetrySeconds > 0 ? `Try again in ${formatCountdown(sendRetrySeconds)}` : 'Send OTP'
               )}
             </button>
             <div className="auth-divider" aria-hidden="true">
@@ -517,7 +531,7 @@ export function AuthPanelContent(props: AuthViewProps) {
             <button
               type="button"
               className="account-secondary"
-              disabled={busy}
+              disabled={editsLocked}
               onClick={() => {
                 onEdit?.()
                 onRegisterToggle(false)
