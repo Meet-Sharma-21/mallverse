@@ -81,6 +81,12 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
       if (key !== productIdentityKey({ mall, store, code }) || !refresh.isOnline()) return
       loader.accept(typeof result === 'string' ? (result === 'missing' ? 'missing' : 'error') : result, displayed.current)
     })
+    const stopDetailRefresh = shopping.onDetailRefresh(listingId => {
+      if (!refresh.isOnline()) return
+      if (displayed.current?.listing_id.toLowerCase() === listingId) {
+        void loader.load(true)
+      }
+    })
     const unsubscribe = refresh.subscribe(event => {
       loader.cancel()
       if (event === 'offline') loader.markOffline()
@@ -94,6 +100,7 @@ function ProductDetailsSession({ identity: { mall, store, code }, fallbackName, 
       loader.cancel()
       unsubscribe()
       stopReview()
+      stopDetailRefresh()
     }
   }, [enabled, mall, store, code, refresh])
 

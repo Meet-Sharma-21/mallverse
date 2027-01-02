@@ -101,9 +101,12 @@ export type ProfileDraft = Readonly<{
 
 export type ProfileErrors = Partial<Record<'firstName' | 'lastName', string>>
 
+export type ShoppingSyncMode = 'local' | 'synced' | 'syncing' | 'unavailable'
+
 export type GuestShoppingSummary = Readonly<{
-  bagCount: number | bigint
-  wishlistCount: number
+  bagCount: number | bigint | null
+  wishlistCount: number | null
+  syncMode?: ShoppingSyncMode
 }>
 
 // Map an authenticated cookie-session identity without fabricating names,

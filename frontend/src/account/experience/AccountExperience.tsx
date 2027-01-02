@@ -545,17 +545,31 @@ export function AccountExperience(props: AccountExperienceProps) {
               {shoppingSummary && (
                 <div className="acct-browser-strip">
                   <div className="acct-browser-copy">
-                    <span className="acct-index-label">On this browser</span>
-                    <p>Your bag and wishlist stay local to this browser and are not synced to your account.</p>
+                    <span className="acct-index-label">
+                      {shoppingSummary.syncMode === 'synced'
+                        ? 'Saved to your account'
+                        : shoppingSummary.syncMode === 'syncing' || shoppingSummary.syncMode === 'unavailable'
+                          ? 'Your account'
+                          : 'On this browser'}
+                    </span>
+                    <p>
+                      {shoppingSummary.syncMode === 'synced'
+                        ? 'Your bag and wishlist stay in sync across your devices.'
+                        : shoppingSummary.syncMode === 'syncing'
+                          ? 'Syncing your bag and wishlist…'
+                          : shoppingSummary.syncMode === 'unavailable'
+                            ? 'Your bag and wishlist couldn’t be loaded right now.'
+                            : 'Your bag and wishlist stay local to this browser and are not synced to your account.'}
+                    </p>
                   </div>
                   <div className="acct-browser-actions">
                     <button type="button" className="acct-pill-ghost" onClick={onOpenBag}>
                       <BagOutlineIcon />
-                      <span>Bag ({formatShoppingCount(shoppingSummary.bagCount)})</span>
+                      <span>Bag ({shoppingSummary.bagCount === null ? '—' : formatShoppingCount(shoppingSummary.bagCount)})</span>
                     </button>
                     <button type="button" className="acct-pill-ghost" onClick={onOpenWishlist}>
                       <HeartOutlineIcon />
-                      <span>Wishlist ({formatShoppingCount(shoppingSummary.wishlistCount)})</span>
+                      <span>Wishlist ({shoppingSummary.wishlistCount === null ? '—' : formatShoppingCount(shoppingSummary.wishlistCount)})</span>
                     </button>
                   </div>
                 </div>

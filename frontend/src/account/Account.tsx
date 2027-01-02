@@ -9,7 +9,7 @@ import {
 import { createPortal } from 'react-dom'
 import { CustomerOverlay, type Overlay } from '../customerOverlay'
 import atrium from '../home/arrival-atrium.webp'
-import { useShopping } from '../shopping/useShopping'
+import { shopping, useShopping } from '../shopping/useShopping'
 import { accountCustomerFromProfile, createAccountClient, MAX_SAVED_ADDRESSES } from './accountApi'
 import { AuthPanelContent } from './AuthPanelContent'
 import { createCustomerAccountStore } from './customerAccountStore'
@@ -44,7 +44,8 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   const open = useContext(CustomerOverlay) === 'account'
   const { state, customer, notice, pending, error } = useSyncExternalStore(account.subscribe, account.snapshot)
   const accountState = useSyncExternalStore(accountStore.subscribe, accountStore.snapshot)
-  const { guest } = useShopping()
+  const shoppingState = useShopping()
+  const { guest } = shoppingState
   const [channel, setChannel] = useState<AuthChannel>('email')
   const [passwordMode, setPasswordMode] = useState(false)
   const [register, setRegister] = useState(false)
@@ -93,8 +94,26 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
     ? (activeProfile ? accountCustomerFromProfile(activeProfile) : accountCustomerFromIdentity(customer))
     : null
   const triggerInitial = accountCustomer ? customerInitial(accountCustomer) : null
-  const bagCount = guest.bag.reduce((total, line) => total + BigInt(line.quantity), 0n)
-  const wishlistCount = guest.saved.length
+  const isAuthShoppingReady = shoppingState.mode === 'auth-ready' && shoppingState.auth.snapshot !== null
+  const isAuthShoppingSyncing = shoppingState.mode === 'checking' || shoppingState.mode === 'auth-loading'
+  const isAuthShoppingUnavailable = shoppingState.mode === 'auth-error'
+  const shoppingSummary = customer
+    ? isAuthShoppingReady && shoppingState.auth.snapshot
+      ? {
+          bagCount: shoppingState.auth.snapshot.summary.bag_unit_count,
+          wishlistCount: shoppingState.auth.snapshot.summary.wishlist_count,
+          syncMode: 'synced' as const,
+        }
+      : isAuthShoppingUnavailable
+        ? { bagCount: null, wishlistCount: null, syncMode: 'unavailable' as const }
+        : isAuthShoppingSyncing
+          ? { bagCount: null, wishlistCount: null, syncMode: 'syncing' as const }
+          : { bagCount: null, wishlistCount: null, syncMode: 'syncing' as const }
+    : {
+        bagCount: guest.bag.reduce((total, line) => total + BigInt(line.quantity), 0n),
+        wishlistCount: guest.saved.length,
+        syncMode: 'local' as const,
+      }
   const section: AccountSection = sectionState.forCustomer === activeCustomerId ? sectionState.section : 'overview'
   const setSection = (next: AccountSection) => setSectionState({ forCustomer: activeCustomerId, section: next })
 
@@ -152,7 +171,28 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
   }, [open, activeCustomerId])
 
   useEffect(() => {
-    return () => accountStore.dispose()
+    const detachUnauthorized = shopping.setUnauthorizedHandler(() => { void account.revalidate() })
+    let bound: ReturnType<typeof account.snapshot> | undefined
+    const syncShopping = () => {
+      const session = account.snapshot()
+      shopping.setGuestAuthPending(session.pending === 'login' || session.pending === 'otp')
+      if (session.pending) return
+      if (bound?.customer === session.customer && bound?.state === session.state &&
+          bound?.sessionEpoch === session.sessionEpoch && bound?.lastTransition === session.lastTransition) return
+      bound = session
+      shopping.bindSession(session.customer?.id ?? null, session.sessionEpoch, {
+        state: session.state,
+        interactiveSignIn: session.lastTransition === 'login' || session.lastTransition === 'otp',
+        revalidate: session.lastTransition === 'revalidate',
+      })
+    }
+    const detachShopping = account.subscribe(syncShopping)
+    syncShopping()
+    return () => {
+      detachUnauthorized()
+      detachShopping()
+      accountStore.dispose()
+    }
   }, [])
 
   useEffect(() => {
@@ -337,7 +377,7 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
               section={section}
               orders={emptyOrders}
               addresses={activeAddresses}
-              shoppingSummary={{ bagCount, wishlistCount }}
+              shoppingSummary={shoppingSummary}
               isModalDialog={false}
               profileEditable
               profileStatus={profileStatus}
@@ -395,8 +435,10 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
               onOpenWishlist={() => closePanel('saved')}
               onBrowseCatalogue={() => closePanel('catalogue')}
               onSignOut={() => {
+                shopping.pauseForAuthTransition()
                 void account.submit('logout').then(changed => {
                   if (changed) broadcast.current?.postMessage('refresh')
+                  else shopping.resumeAfterFailedLogout()
                 })
               }}
               onClose={() => closePanel()}
@@ -480,8 +522,10 @@ export function Account({ onOverlay }: { onOverlay: (overlay: Overlay) => void }
                 }}
                 onRetrySession={account.restore}
                 onSignOut={() => {
+                  shopping.pauseForAuthTransition()
                   void account.submit('logout').then(changed => {
                     if (changed) broadcast.current?.postMessage('refresh')
+                    else shopping.resumeAfterFailedLogout()
                   })
                 }}
                 onEdit={resetFeedback}

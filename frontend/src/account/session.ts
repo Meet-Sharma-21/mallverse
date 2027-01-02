@@ -8,9 +8,12 @@ export type Identity = Readonly<{
 }>
 type Credentials = { email: string; password: string }
 type Action = 'login' | 'register' | 'logout'
+export type SessionTransition = 'initial' | 'restore' | 'login' | 'otp' | 'logout' | 'expired' | 'revalidate'
 type Session = Readonly<{
   customer: Identity | null
   state: 'checking' | 'guest' | 'authenticated' | 'unavailable'
+  sessionEpoch: number
+  lastTransition: SessionTransition
   pending?: Action | 'otp'
   notice?: 'expired' | 'registered' | 'signed-out'
   error?: string
@@ -18,6 +21,21 @@ type Session = Readonly<{
 
 type Result = { status: number; customer?: Identity; code?: string; retry?: string | null }
 const unavailable = 'We couldn’t check your session. Check your connection and try again.'
+const sessionLockName = 'mallverse.account.cookie.v1'
+
+export function canLockBrowserSession(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function'
+}
+
+export function withBrowserSessionLock<T>(work: () => Promise<T>): Promise<T> {
+  return canLockBrowserSession() ? navigator.locks.request(sessionLockName, work) : work()
+}
+
+export async function checkShoppingCustomer(id: string, signal: AbortSignal): Promise<'match' | 'changed' | 'unavailable'> {
+  const result = await request(fetch, 'me', undefined, signal)
+  if (result.customer) return result.customer.id === id ? 'match' : 'changed'
+  return result.status === 401 ? 'changed' : 'unavailable'
+}
 
 function parseIdentity(payload: unknown): Identity | null {
   if (!payload || typeof payload !== 'object') return null
@@ -85,38 +103,70 @@ function failure(result: Result, action: Action) {
 }
 
 export function createSession(fetcher: typeof fetch) {
-  let snapshot: Session = { state: 'checking', customer: null }
+  let snapshot: Session = { state: 'checking', customer: null, sessionEpoch: 0, lastTransition: 'initial' }
   const listeners = new Set<() => void>()
   let read: Promise<void> | undefined
   let revision = 0
   let wasSignedIn = false
+  let lastCustomerId: string | null = null
   let recheckAfterSubmit = false
+  let revalidating = false
 
   function publish(next: Session) {
     snapshot = next
     for (const listener of listeners) listener()
     if (recheckAfterSubmit && !next.pending) {
       recheckAfterSubmit = false
-      void restore()
+      void restore(true)
     }
   }
 
-  function restore() {
+  function restore(fromRevalidate = false) {
     if (snapshot.pending) return
     if (read) return read
     const version = revision
-    if (snapshot.state === 'unavailable') publish({ state: 'checking', customer: null })
+    const forceNewEpoch = fromRevalidate || revalidating
+    if (snapshot.state === 'unavailable') {
+      publish({ ...snapshot, state: 'checking', customer: null })
+    }
     read = request(fetcher, 'me').then(({ customer, status }) => {
       if (version !== revision) return
+      revalidating = false
       if (customer) {
+        const changedIdentity = lastCustomerId !== customer.id
+        const nextEpoch = changedIdentity ? snapshot.sessionEpoch + 1 : snapshot.sessionEpoch
         wasSignedIn = true
-        publish({ state: 'authenticated', customer })
+        lastCustomerId = customer.id
+        publish({
+          state: 'authenticated',
+          customer,
+          sessionEpoch: nextEpoch,
+          lastTransition: forceNewEpoch ? 'revalidate' : 'restore',
+        })
       } else if (status === 401) {
         const notice = wasSignedIn ? 'expired' : snapshot.notice
+        const nextEpoch = (wasSignedIn || snapshot.customer !== null)
+          ? snapshot.sessionEpoch + 1
+          : snapshot.sessionEpoch
+        const transition: SessionTransition = wasSignedIn ? 'expired' : (forceNewEpoch ? 'revalidate' : 'restore')
         wasSignedIn = false
-        publish({ state: 'guest', customer: null, notice, error: snapshot.state === 'guest' ? snapshot.error : undefined })
+        lastCustomerId = null
+        publish({
+          state: 'guest',
+          customer: null,
+          sessionEpoch: nextEpoch,
+          lastTransition: transition,
+          notice,
+          error: snapshot.state === 'guest' ? snapshot.error : undefined,
+        })
       } else {
-        publish({ state: 'unavailable', customer: null, error: unavailable })
+        publish({
+          state: 'unavailable',
+          customer: null,
+          sessionEpoch: snapshot.sessionEpoch,
+          lastTransition: 'restore',
+          error: unavailable,
+        })
       }
     }).finally(() => { if (version === revision) read = undefined })
     return read
@@ -132,18 +182,37 @@ export function createSession(fetcher: typeof fetch) {
     return previous
   }
 
-  async function confirmSignIn(id: string, signal?: AbortSignal) {
+  async function confirmSignIn(id: string, transition: 'login' | 'otp', signal?: AbortSignal) {
     const confirmed = await request(fetcher, 'me', undefined, signal)
     if (signal?.aborted) return false
     if (confirmed.customer?.id === id) {
       wasSignedIn = true
-      publish({ state: 'authenticated', customer: confirmed.customer })
+      lastCustomerId = id
+      publish({
+        state: 'authenticated',
+        customer: confirmed.customer,
+        sessionEpoch: snapshot.sessionEpoch + 1,
+        lastTransition: transition,
+      })
       return true
     }
     if (confirmed.status === 401) {
-      publish({ state: 'guest', customer: null, error: 'Your session couldn’t start. Allow cookies for this site and try again.' })
+      lastCustomerId = null
+      publish({
+        state: 'guest',
+        customer: null,
+        sessionEpoch: snapshot.sessionEpoch + 1,
+        lastTransition: 'restore',
+        error: 'Your session couldn’t start. Allow cookies for this site and try again.',
+      })
     } else {
-      publish({ state: 'unavailable', customer: null, error: unavailable })
+      publish({
+        state: 'unavailable',
+        customer: null,
+        sessionEpoch: snapshot.sessionEpoch + 1,
+        lastTransition: 'restore',
+        error: unavailable,
+      })
     }
     return false
   }
@@ -151,21 +220,30 @@ export function createSession(fetcher: typeof fetch) {
   async function submit(action: Action, credentials?: Credentials) {
     const previous = begin(action)
     if (!previous) return false
-    const result = await request(fetcher, action, credentials)
-    if (action === 'register' && result.status === 204) {
-      publish({ state: 'guest', customer: null, notice: 'registered' })
+    const finish = async () => {
+      const result = await request(fetcher, action, credentials)
+      if (action === 'register' && result.status === 204) {
+        publish({ state: 'guest', customer: null, sessionEpoch: snapshot.sessionEpoch, lastTransition: 'restore', notice: 'registered' })
+        return false
+      }
+      if (action === 'logout' && result.status === 204) {
+        wasSignedIn = false
+        lastCustomerId = null
+        publish({ state: 'guest', customer: null, sessionEpoch: snapshot.sessionEpoch + 1, lastTransition: 'logout', notice: 'signed-out' })
+        return true
+      }
+      if (action === 'login' && result.customer) {
+        return confirmSignIn(result.customer.id, 'login')
+      }
+      publish({ ...previous, notice: undefined, error: failure(result, action) })
       return false
     }
-    if (action === 'logout' && result.status === 204) {
-      wasSignedIn = false
-      publish({ state: 'guest', customer: null, notice: 'signed-out' })
-      return true
+    try {
+      return await (action === 'register' ? finish() : withBrowserSessionLock(finish))
+    } catch {
+      publish({ ...previous, notice: undefined, error: failure({ status: 0 }, action) })
+      return false
     }
-    if (action === 'login' && result.customer) {
-      return confirmSignIn(result.customer.id)
-    }
-    publish({ ...previous, notice: undefined, error: failure(result, action) })
-    return false
   }
 
   async function verifyOtp(verify: () => Promise<OtpVerifyResult>, signal?: AbortSignal) {
@@ -174,11 +252,14 @@ export function createSession(fetcher: typeof fetch) {
     if (!previous) return
     let uncertain = false
     try {
-      const result = await verify()
-      if (signal?.aborted) return
-      if (result.ok) await confirmSignIn(result.customer.id, signal)
-      else uncertain = result.status === 0
-      return signal?.aborted ? undefined : result
+      return await withBrowserSessionLock(async () => {
+        if (signal?.aborted) return
+        const result = await verify()
+        if (signal?.aborted) return
+        if (result.ok) await confirmSignIn(result.customer.id, 'otp', signal)
+        else uncertain = result.status === 0
+        return signal?.aborted ? undefined : result
+      })
     } finally {
       if (snapshot.pending === 'otp') publish({ ...previous, error: undefined, notice: undefined })
       // Cancellation or a lost response can still leave a cookie in the browser.
@@ -192,7 +273,7 @@ export function createSession(fetcher: typeof fetch) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    restore,
+    restore: () => restore(false),
     // A change from another tab can arrive while an earlier /me is in flight.
     // Discard that response and use the cookie now held by the browser.
     revalidate() {
@@ -202,7 +283,8 @@ export function createSession(fetcher: typeof fetch) {
       }
       revision++
       read = undefined
-      return restore()
+      revalidating = true
+      return restore(true)
     },
     submit,
     verifyOtp,

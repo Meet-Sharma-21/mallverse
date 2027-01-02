@@ -1,4 +1,5 @@
 import { isCurrencyCode, type Price, type ProductDetailResponse, type VariantSummary } from '../api/index.ts'
+import { isUuid } from '../account/otp.ts'
 import { CANONICAL_MALL_SLUG } from '../commerce/catalogueState.ts'
 import { productIdentityKey, type ProductIdentity } from '../commerce/productDetail.ts'
 import { presentDetailStock } from '../commerce/productPresentation.ts'
@@ -11,6 +12,7 @@ export type Item = ProductIdentity & Readonly<{
   name: string
   label: string
   seenPrice: Price
+  intentId?: string
 }>
 export type Line = Item & Readonly<{ quantity: number }>
 export type Guest = Readonly<{ version: 1; bag: readonly Line[]; saved: readonly Item[] }>
@@ -18,7 +20,169 @@ export type List = 'bag' | 'saved'
 export type Review = ProductDetailResponse | 'checking' | 'missing' | 'failed' | 'offline'
 export type Reviews = ReadonlyMap<string, Review>
 export const guestKey = 'mallverse.shopping'
+export const guestMarkerKey = 'mallverse.shopping.merge-pending'
 export const emptyGuest: Guest = { version: 1, bag: [], saved: [] }
+
+export type GuestMergeMarker = Readonly<{
+  v: 1
+  state: 'pending' | 'interrupted'
+  at: number
+  ticket?: string
+}>
+
+export function parseGuestMergeMarker(raw: string | null): GuestMergeMarker | null {
+  if (raw === null) return null
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (parsed?.v !== 1) return { v: 1, state: 'interrupted', at: 0 }
+    if (parsed.state !== 'pending' && parsed.state !== 'interrupted') {
+      return { v: 1, state: 'interrupted', at: 0 }
+    }
+    const at = typeof parsed.at === 'number' && Number.isSafeInteger(parsed.at) && parsed.at >= 0 ? parsed.at : 0
+    return { v: 1, state: parsed.state, at, ...(isUuid(parsed.ticket) ? { ticket: parsed.ticket } : {}) }
+  } catch {
+    // Unreadable marker conservatively requires explicit customer review before merging.
+    return { v: 1, state: 'interrupted', at: 0 }
+  }
+}
+
+export type GuestMergeSnapshot = Readonly<{
+  bag: readonly Line[]
+  saved: readonly Item[]
+}>
+
+export type MergeReconciliationInput = Readonly<{
+  accepted: Readonly<{
+    bag: readonly Readonly<{ listing_id: string; applied_quantity: number }>[]
+    wishlist: readonly string[]
+  }>
+  already_represented: Readonly<{
+    bag: readonly Readonly<{ listing_id: string; applied_quantity: number }>[]
+    wishlist: readonly string[]
+  }>
+  adjusted: readonly Readonly<{ listing_id: string; reason: string; requested_quantity: number; applied_quantity: number }>[]
+  unavailable: readonly Readonly<{ list: 'bag' | 'wishlist'; listing_id: string; reason: string }>[]
+  unknown_listings: readonly Readonly<{ list: 'bag' | 'wishlist'; listing_id: string }>[]
+  overflow: Readonly<{
+    bag: readonly Readonly<{ listing_id: string; quantity: number }>[]
+    wishlist: readonly string[]
+  }>
+}>
+
+export type MergeReconciliationSummary = Readonly<{
+  removedBag: number
+  removedWishlist: number
+  keptAdjusted: number
+  keptUnavailable: number
+  keptUnknown: number
+  keptOverflow: number
+  keptModified: number
+  keptNotSubmitted: number
+  remainingCount: number
+}>
+
+// Reconcile guest storage strictly against the confirmed original receipt and
+// a freshly read guest snapshot. Only entries confirmed as represented AND still
+// unchanged since the frozen snapshot are removed.
+export function reconcileGuestWithReceipt(
+  current: Guest,
+  frozen: GuestMergeSnapshot,
+  receipt: MergeReconciliationInput,
+): Readonly<{ nextGuest: Guest; summary: MergeReconciliationSummary }> {
+  const representedBag = new Set<string>([
+    ...receipt.accepted.bag.map(entry => entry.listing_id.toLowerCase()),
+    ...receipt.already_represented.bag.map(entry => entry.listing_id.toLowerCase()),
+  ])
+  const representedWishlist = new Set<string>([
+    ...receipt.accepted.wishlist.map(id => id.toLowerCase()),
+    ...receipt.already_represented.wishlist.map(id => id.toLowerCase()),
+  ])
+  const adjustedIds = new Set(receipt.adjusted.map(entry => entry.listing_id.toLowerCase()))
+  const unavailableBag = new Set(receipt.unavailable.filter(e => e.list === 'bag').map(e => e.listing_id.toLowerCase()))
+  const unavailableWishlist = new Set(receipt.unavailable.filter(e => e.list === 'wishlist').map(e => e.listing_id.toLowerCase()))
+  const unknownBag = new Set(receipt.unknown_listings.filter(e => e.list === 'bag').map(e => e.listing_id.toLowerCase()))
+  const unknownWishlist = new Set(receipt.unknown_listings.filter(e => e.list === 'wishlist').map(e => e.listing_id.toLowerCase()))
+  const overflowBag = new Set(receipt.overflow.bag.map(e => e.listing_id.toLowerCase()))
+  const overflowWishlist = new Set(receipt.overflow.wishlist.map(id => id.toLowerCase()))
+
+  const frozenBagMap = new Map(frozen.bag.map(line => [line.listingId.toLowerCase(), line]))
+  const frozenSavedMap = new Map(frozen.saved.map(item => [item.listingId.toLowerCase(), item]))
+
+  let removedBag = 0
+  let removedWishlist = 0
+  let keptAdjusted = 0
+  let keptUnavailable = 0
+  let keptUnknown = 0
+  let keptOverflow = 0
+  let keptModified = 0
+  let keptNotSubmitted = 0
+
+  const nextBag: Line[] = []
+  for (const line of current.bag) {
+    const id = line.listingId.toLowerCase()
+    const snapshot = frozenBagMap.get(id)
+    if (!snapshot) {
+      keptNotSubmitted++
+      nextBag.push(line)
+      continue
+    }
+    if (!sameOffer(line, snapshot) || line.intentId !== snapshot.intentId || line.quantity !== snapshot.quantity) {
+      keptModified++
+      nextBag.push(line)
+      continue
+    }
+    if (representedBag.has(id)) {
+      removedBag++
+      continue
+    }
+    if (adjustedIds.has(id)) keptAdjusted++
+    else if (unavailableBag.has(id)) keptUnavailable++
+    else if (unknownBag.has(id)) keptUnknown++
+    else if (overflowBag.has(id)) keptOverflow++
+    else keptModified++
+    nextBag.push(line)
+  }
+
+  const nextSaved: Item[] = []
+  for (const item of current.saved) {
+    const id = item.listingId.toLowerCase()
+    const snapshot = frozenSavedMap.get(id)
+    if (!snapshot) {
+      keptNotSubmitted++
+      nextSaved.push(item)
+      continue
+    }
+    if (!sameOffer(item, snapshot) || item.intentId !== snapshot.intentId) {
+      keptModified++
+      nextSaved.push(item)
+      continue
+    }
+    if (representedWishlist.has(id)) {
+      removedWishlist++
+      continue
+    }
+    if (unavailableWishlist.has(id)) keptUnavailable++
+    else if (unknownWishlist.has(id)) keptUnknown++
+    else if (overflowWishlist.has(id)) keptOverflow++
+    else keptModified++
+    nextSaved.push(item)
+  }
+
+  return {
+    nextGuest: { version: 1, bag: nextBag, saved: nextSaved },
+    summary: {
+      removedBag,
+      removedWishlist,
+      keptAdjusted,
+      keptUnavailable,
+      keptUnknown,
+      keptOverflow,
+      keptModified,
+      keptNotSubmitted,
+      remainingCount: nextBag.length + nextSaved.length,
+    },
+  }
+}
 
 function text(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim() && value.length <= 512
@@ -55,8 +219,9 @@ export function restoreGuest(raw: string | null): Guest {
       if (previous && !sameOffer(item, previous)) throw new Error('Conflicting listings')
       known.set(item.listingId, item)
       ids.add(item.listingId)
-      const { mall, store, code, listingId, sku, name, label, seenPrice: { amount_minor, currency } } = item
-      return { mall, store, code, listingId, sku, name, label, seenPrice: { amount_minor, currency } }
+      const { mall, store, code, listingId, sku, name, label, intentId, seenPrice: { amount_minor, currency } } = item
+      if (intentId !== undefined && !isUuid(intentId)) throw new Error('Invalid shopping intent')
+      return { mall, store, code, listingId, sku, name, label, seenPrice: { amount_minor, currency }, ...(intentId ? { intentId } : {}) }
     })
   }
   const bag = parse(data.bag).map((item, index) => {
@@ -116,7 +281,9 @@ export function addOne(guest: Guest, item: Item, review: Review, move = false) {
 // Every supported currency has two minor digits. Keep even large extended
 // totals exact, including the final conversion to a localised string.
 export function money(price: Price, amount = BigInt(price.amount_minor)) {
-  const format = new Intl.NumberFormat('en-IN', { style: 'currency', currency: price.currency })
+  const format = new Intl.NumberFormat('en-IN', {
+    style: 'currency', currency: price.currency, minimumFractionDigits: 2, maximumFractionDigits: 2,
+  })
   return format.formatToParts(amount / 100n)
     .map(part => part.type === 'fraction' ? String(amount % 100n).padStart(2, '0') : part.value).join('')
 }
