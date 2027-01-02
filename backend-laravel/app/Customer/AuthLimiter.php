@@ -124,6 +124,66 @@ final class AuthLimiter
         ))->consume('address', $customer);
     }
 
+    public static function checkoutPreview(string $customer, #[SensitiveParameter] ?string $ip = null): void
+    {
+        // Combined 15/min/customer and 30/min/IP limit for delivery options and checkout preview.
+        if ($ip !== null) {
+            (new self(
+                storage_path('app/private/checkout-preview-ip-'.app()->environment()),
+                ['address' => 30, 'register' => 5, 'login' => 5],
+            ))->consume('address', self::canonicalAddress($ip));
+        }
+        (new self(
+            storage_path('app/private/checkout-preview-'.app()->environment()),
+            ['address' => 15, 'register' => 5, 'login' => 5],
+        ))->consume('address', $customer);
+    }
+
+    public static function checkoutPlace(string $customer, #[SensitiveParameter] ?string $ip = null): void
+    {
+        // Combined 5/min/customer and 20/min/IP limit for order placement.
+        if ($ip !== null) {
+            (new self(
+                storage_path('app/private/checkout-place-ip-'.app()->environment()),
+                ['address' => 20, 'register' => 5, 'login' => 5],
+            ))->consume('address', self::canonicalAddress($ip));
+        }
+        (new self(
+            storage_path('app/private/checkout-place-'.app()->environment()),
+            ['address' => 5, 'register' => 5, 'login' => 5],
+        ))->consume('address', $customer);
+    }
+
+    public static function checkoutCancel(string $customer, #[SensitiveParameter] ?string $ip = null): void
+    {
+        // Combined 5/min/customer and 20/min/IP limit for customer cancellations.
+        if ($ip !== null) {
+            (new self(
+                storage_path('app/private/checkout-cancel-ip-'.app()->environment()),
+                ['address' => 20, 'register' => 5, 'login' => 5],
+            ))->consume('address', self::canonicalAddress($ip));
+        }
+        (new self(
+            storage_path('app/private/checkout-cancel-'.app()->environment()),
+            ['address' => 5, 'register' => 5, 'login' => 5],
+        ))->consume('address', $customer);
+    }
+
+    public static function orderRead(string $customer, #[SensitiveParameter] ?string $ip = null): void
+    {
+        // Combined 60/min/customer and 120/min/IP limit for order list, detail and tracking reads.
+        if ($ip !== null) {
+            (new self(
+                storage_path('app/private/orders-read-ip-'.app()->environment()),
+                ['address' => 120, 'register' => 5, 'login' => 5],
+            ))->consume('address', self::canonicalAddress($ip));
+        }
+        (new self(
+            storage_path('app/private/orders-read-'.app()->environment()),
+            ['address' => 60, 'register' => 5, 'login' => 5],
+        ))->consume('address', $customer);
+    }
+
     private function consume(string $scope, #[SensitiveParameter] string $value): void
     {
         $secret = config('app.key');

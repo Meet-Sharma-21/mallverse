@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\CatalogueController;
 use App\Http\Controllers\CustomerAccountController;
+use App\Http\Controllers\CustomerCheckoutController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerShoppingController;
 use App\Http\Controllers\HealthController;
@@ -49,4 +50,14 @@ Route::prefix('v1/account/shopping')->controller(CustomerShoppingController::cla
     Route::delete('wishlist/items/{listing}', 'removeWishlistItem');
     Route::post('wishlist/items/{listing}/move-to-bag', 'moveWishlistToBag');
     Route::post('merge', 'merge');
+});
+
+Route::prefix('v1/account')->controller(CustomerCheckoutController::class)->group(function (): void {
+    Route::post('checkout/delivery-options', 'deliveryOptions');
+    Route::post('checkout/preview', 'preview');
+    Route::post('orders', 'placeOrder');
+    Route::get('orders', 'listOrders');
+    Route::get('orders/{id}', 'getOrder');
+    Route::get('orders/{id}/tracking', 'tracking');
+    Route::post('orders/{id}/cancel', 'cancelOrder');
 });

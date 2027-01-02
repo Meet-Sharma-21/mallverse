@@ -6,7 +6,7 @@ use Illuminate\Database\PostgresConnection;
 use PgSql\Connection;
 use PgSql\Result;
 
-if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation', '--otp-api', '--customer-account', '--customer-shopping'], true)) {
+if (PHP_SAPI !== 'cli' || $argc !== 2 || ! in_array($argv[1], ['--preflight', '--disposable', '--otp-foundation', '--otp-api', '--customer-account', '--customer-shopping', '--customer-checkout'], true)) {
     exit(2);
 }
 
@@ -114,9 +114,9 @@ function verifyDisposable(string $mode): void
         $databaseOid = adminValue($admin, "SELECT oid FROM pg_database WHERE datname='$name' AND datdba=current_user::regrole");
         adminQuery($admin, "REVOKE ALL ON DATABASE $name FROM PUBLIC");
         adminQuery($admin, "ALTER DATABASE $name ALLOW_CONNECTIONS true");
-        $withContender = in_array($mode, ['--otp-api', '--customer-account', '--customer-shopping'], true);
+        $withContender = in_array($mode, ['--otp-api', '--customer-account', '--customer-shopping', '--customer-checkout'], true);
         foreach ([$owner, $app] as $role) {
-            $limit = $withContender && $role === $app ? 2 : 1;
+            $limit = $withContender && ($role === $app || ($mode === '--customer-checkout' && $role === $owner)) ? 2 : 1;
             adminQuery($admin, "CREATE ROLE $role NOLOGIN NOINHERIT CONNECTION LIMIT $limit");
             $roles[$role] = adminValue($admin, "SELECT oid FROM pg_roles WHERE rolname='$role'");
             ensureBaseline(adminValue($admin, "SELECT NOT EXISTS (SELECT FROM pg_database
@@ -148,6 +148,11 @@ function verifyDisposable(string $mode): void
                         new PDO("pgsql:host=127.0.0.1;port=55433;dbname=$name", $role, $password), $name, '', ['name' => 'contender']
                     );
                 }
+                if ($mode === '--customer-checkout' && $role === $owner) {
+                    $connections['owner_contender'] = new PostgresConnection(
+                        new PDO("pgsql:host=127.0.0.1;port=55433;dbname=$name", $role, $password), $name, '', ['name' => 'owner_contender']
+                    );
+                }
             } finally {
                 unset($password);
                 adminQuery($admin, "ALTER ROLE $role NOLOGIN PASSWORD NULL");
@@ -166,11 +171,20 @@ function verifyDisposable(string $mode): void
             ensureBaseline(adminValue($admin, "SELECT count(*) FROM pg_stat_activity
                 WHERE pid=$pid AND datid=$databaseOid AND usesysid=$appOid AND client_addr='127.0.0.1'") === '1');
             $verify = match ($mode) {
+                '--customer-checkout' => require __DIR__.'/../tests/Baseline/verify_customer_checkout.php',
                 '--customer-shopping' => require __DIR__.'/../tests/Baseline/verify_customer_shopping.php',
                 '--customer-account' => require __DIR__.'/../tests/Baseline/verify_customer_account.php',
                 default => require __DIR__.'/../tests/Baseline/verify_otp_api.php',
             };
-            $verify($connections[$owner], $connections[$app], $connections['contender'], $name, $root);
+            if ($mode === '--customer-checkout') {
+                $ownerPid = (int) $connections['owner_contender']->scalar('SELECT pg_backend_pid()');
+                $ownerOid = $roles[$owner];
+                ensureBaseline(adminValue($admin, "SELECT count(*) FROM pg_stat_activity
+                    WHERE pid=$ownerPid AND datid=$databaseOid AND usesysid=$ownerOid AND client_addr='127.0.0.1'") === '1');
+                $verify($connections[$owner], $connections['owner_contender'], $connections[$app], $connections['contender'], $name, $root);
+            } else {
+                $verify($connections[$owner], $connections[$app], $connections['contender'], $name, $root);
+            }
 
             return;
         }
